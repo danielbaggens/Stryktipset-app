@@ -10,7 +10,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Stryktipset Bolagsspel", page_icon="🏆", layout="centered")
 
-ADMIN_LOSENORD = "MittHemligaLosenord123"
+ADMIN_LOSENORD = "SifferboStryktipset"
 SPARAD_SYSTEM_FIL = "veckans_system.json"
 EXCEL_FIL = "villkor.xlsx"
 API_BAS = "https://api.spela." + "svenskaspel.se/draw/1/stryktipset/draws"
