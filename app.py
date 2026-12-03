@@ -1,197 +1,432 @@
-import io, math, re
-import numpy as np, openpyxl, pandas as pd, requests, streamlit as st
+from datetime import date, timedelta
+import itertools
+import json
+import math
+import os
+import numpy as np
+import pandas as pd
+import requests
+import streamlit as st
 
-st.set_page_config(page_title="Stryktipset Pro", page_icon="⚽", layout="centered")
+st.set_page_config(page_title="Stryktipset Bolagsspel", page_icon="🏆", layout="centered")
+
+ADMIN_LOSENORD = "MittHemligaLosenord123"
+SPARAD_SYSTEM_FIL = "veckans_system.json"
+EXCEL_FIL = "villkor.xlsx"
+API_BAS = "https://api.spela." + "svenskaspel.se/draw/1/stryktipset/draws"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 MAX_RADER_PER_FIL = 2200
 
-SPEL_INFO = {
-    "⚽ Stryktipset (13 matcher)": {
-        "api": "https://api.spela." + "svenskaspel.se/draw/1/stryktipset/draws",
-        "matcher": 13,
-        "flik": "Villkor",
-        "rubrik": "Stryktipset",
-        "url_tills": "https://svenskaspel.se",
-        "url_egen": "https://svenskaspel.se",
-    },
-    "🌍 Europatipset (13 matcher)": {
-        "api": "https://api.spela." + "svenskaspel.se/draw/1/europatipset/draws",
-        "matcher": 13,
-        "flik": "Villkor_Europa",
-        "rubrik": "Europatipset",
-        "url_tills": "https://svenskaspel.se",
-        "url_egen": "https://svenskaspel.se",
-    },
-    "🎯 Topptipset (8 matcher)": {
-        "api": "https://api.spela." + "svenskaspel.se/draw/1/topptipsetfamily/draws",
-        "matcher": 8,
-        "flik": "Villkor_Topptipset",
-        "rubrik": "Topptipset",
-        "url_tills": "https://svenskaspel.se",
-        "url_egen": "https://svenskaspel.se",
-    },
-}
-
-def tolka_marginal(varde):
-    if varde is None or pd.isna(varde) or str(varde).strip() == "": return 0.0
-    match = re.search(r"(\d+(?:[.,]\d+)?)", str(varde))
-    return float(match.group(1).replace(",", ".")) if match else 0.0
-
 @st.cache_data
-def hamta_grundmatris(n_matcher):
-    return np.indices((3,)*n_matcher, dtype=np.int8).reshape(n_matcher, -1).T
+def ladda_modell_och_grundmatris():
+    alla_rader = np.array(list(itertools.product([0, 1, 2], repeat=13)), dtype=np.int8)
+    c1 = np.sum(alla_rader == 0, axis=1)
+    cx = np.sum(alla_rader == 1, axis=1)
+    c2 = np.sum(alla_rader == 2, axis=1)
+    byten_arr = np.sum(alla_rader[:, :-1] != alla_rader[:, 1:], axis=1)
 
-def hamta_live_kupong(api_url, n_matcher):
-    resp = requests.get(api_url, headers=HEADERS, timeout=10)
-    draws = resp.json().get("draws", [])
-    draw = draws.pop(0)
-    omgang = draw.get("drawNumber", "Okänd")
-    namn = draw.get("drawComment", "")
-    matcher = []
-    streck_matris = np.zeros((n_matcher, 3), dtype=np.float64)
-    for idx, ev in enumerate(draw["drawEvents"][:n_matcher]):
+    varde_kvot = np.ones((3, 101))
+    lut_1x2 = np.ones((14, 14, 14), dtype=bool)
+    lut_fms = np.ones((14, 14, 14), dtype=bool)
+    lut_sb = np.ones((45, 14), dtype=bool)
+    s_low, s_high, lp_low, lp_high = 350.0, 650.0, -25.0, -10.0
+
+    if os.path.exists(EXCEL_FIL):
+        df_h = pd.read_excel(EXCEL_FIL, sheet_name="Historik")
+        spelade = np.zeros((3, 101))
+        vunna = np.zeros((3, 101))
+        karta = {"1": 0, "X": 1, "2": 2}
+        frekv_1x2, frekv_fms = {}, {}
+        lut_sb = np.zeros((45, 14), dtype=bool)
+        ssum_100k, logp_100k = [], []
+
+        for _, row in df_h.iterrows():
+            rad = str(row.iloc[1]).strip().upper()
+            if len(rad) != 13:
+                continue
+            u13 = float(row.iloc[2] or 0)
+            s1 = [float(x) for x in str(row.iloc[6]).split(",")]
+            sx = [float(x) for x in str(row.iloc[7]).split(",")]
+            s2 = [float(x) for x in str(row.iloc[8]).split(",")]
+
+            for i in range(13):
+                triss = [s1[i], sx[i], s2[i]]
+                ratt_t = karta[rad[i]]
+                for t_idx in range(3):
+                    p_int = min(100, max(0, int(round(triss[t_idx]))))
+                    spelade[t_idx, p_int] += 1
+                    if t_idx == ratt_t:
+                        vunna[t_idx, p_int] += 1
+
+            if u13 >= 100000:
+                k_1x2 = (rad.count("1"), rad.count("X"), rad.count("2"))
+                frekv_1x2[k_1x2] = frekv_1x2.get(k_1x2, 0) + 1
+                byten = sum(1 for i in range(12) if rad[i] != rad[i+1])
+                fav = mel = skr = 0
+                ssum = lp = 0.0
+                for i in range(13):
+                    t = rad[i]
+                    triss = [s1[i], sx[i], s2[i]]
+                    p = s1[i] if t == "1" else (sx[i] if t == "X" else s2[i])
+                    ssum += p
+                    lp += np.log(max(p, 1.0) / 100.0)
+                    st = sorted(triss, reverse=True)
+                    if p == st[0]: fav += 1
+                    elif p == st[2]: skr += 1
+                    else: mel += 1
+                frekv_fms[(fav, mel, skr)] = frekv_fms.get((fav, mel, skr), 0) + 1
+                lut_sb[min(44, max(0, int(ssum // 25))), byten] = True
+                ssum_100k.append(ssum)
+                logp_100k.append(lp)
+
+        for t_idx in range(3):
+            for p in range(1, 100):
+                low, high = max(1, p - 4), min(99, p + 4)
+                tot_s = np.sum(spelade[t_idx, low:high+1])
+                tot_v = np.sum(vunna[t_idx, low:high+1])
+                if tot_s >= 40:
+                    varde_kvot[t_idx, p] = ((tot_v / tot_s) * 100.0) / float(p)
+
+        lut_1x2 = np.zeros((14, 14, 14), dtype=bool)
+        for (k1, kx, k2), antal in frekv_1x2.items():
+            if antal >= 3:
+                lut_1x2[k1, kx, k2] = True
+
+        lut_fms = np.zeros((14, 14, 14), dtype=bool)
+        for (f, m, s), antal in frekv_fms.items():
+            if antal >= 3:
+                lut_fms[f, m, s] = True
+
+        if ssum_100k:
+            s_low, s_high = np.percentile(ssum_100k, [2.5, 97.5])
+            lp_low, lp_high = np.percentile(logp_100k, [8.0, 82.0])
+
+    mask_1x2 = lut_1x2[c1, cx, c2]
+    return alla_rader[mask_1x2], byten_arr[mask_1x2], varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high
+def kor_super_reducering_app(streck_m, max_budget):
+    rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high = ladda_modell_och_grundmatris()
+    match_idx = np.arange(13)
+    rad_streck = streck_m[match_idx, rader_bas]
+    ssum = np.sum(rad_streck, axis=1)
+
+    m = (np.min(rad_streck, axis=1) >= 4.0) & (ssum >= s_low) & (ssum <= s_high)
+    s_blk = np.clip((ssum // 25).astype(int), 0, 44)
+    m &= lut_sb[s_blk, byten_bas]
+
+    idx_sub = np.flatnonzero(m)
+    if len(idx_sub) == 0:
+        return rader_bas[:0], 0.0
+
+    sub_rader = rader_bas[idx_sub]
+    sub_streck = rad_streck[idx_sub]
+
+    rank_m = np.argsort(np.argsort(-streck_m, axis=1), axis=1)
+    rad_rank = rank_m[match_idx, sub_rader]
+    fms_ok = lut_fms[np.sum(rad_rank == 0, axis=1), np.sum(rad_rank == 1, axis=1), np.sum(rad_rank == 2, axis=1)]
+
+    kandidater = sub_rader[fms_ok]
+    kand_streck = sub_streck[fms_ok]
+
+    log_prob = np.sum(np.log(np.maximum(kand_streck, 1.0) / 100.0), axis=1)
+    i_korridor = (log_prob >= lp_low) & (log_prob <= lp_high)
+    if np.sum(i_korridor) >= max_budget:
+        kandidater = kandidater[i_korridor]
+        kand_streck = kand_streck[i_korridor]
+        log_prob = log_prob[i_korridor]
+
+    p_int_matris = np.clip(np.rint(kand_streck).astype(int), 0, 100)
+    rad_kvoter = varde_kvot[kandidater, p_int_matris]
+    ev_boost = np.sum(np.log(np.maximum(rad_kvoter, 0.2)), axis=1)
+
+    poang = log_prob + (ev_boost * 2.5)
+    ordning = np.argsort(-poang)
+    sorterade = kandidater[ordning]
+    snitt_ev = float(np.mean(np.exp(ev_boost[ordning[:min(max_budget, len(ordning))]])))
+
+    if len(sorterade) <= max_budget:
+        return sorterade, snitt_ev
+
+    skift = (np.arange(13, dtype=np.uint32) * 2)
+    koder = np.sum(sorterade.astype(np.uint32) << skift, axis=1)
+    enkel_andringar = [np.uint32(alt << (pos * 2)) for pos in range(13) for alt in (1, 2)]
+
+    valda_idx = []
+    sedda_grannar = set()
+    for i, kod in enumerate(koder):
+        if kod not in sedda_grannar:
+            valda_idx.append(i)
+            sedda_grannar.add(kod)
+            for mask in enkel_andringar:
+                sedda_grannar.add(kod ^ mask)
+            if len(valda_idx) >= max_budget:
+                break
+
+    if len(valda_idx) < max_budget:
+        valda_set = set(valda_idx)
+        for i in range(len(sorterade)):
+            if i not in valda_set:
+                valda_idx.append(i)
+                if len(valda_idx) >= max_budget:
+                    break
+
+    return sorterade[valda_idx], snitt_ev
+
+def hamta_kupong_och_resultat(omgang_nr=None):
+    url = API_BAS if omgang_nr is None else f"{API_BAS}/{omgang_nr}"
+    resp = requests.get(url, headers=HEADERS, timeout=10)
+    data = resp.json()
+    draw = data["draws"][0] if "draws" in data else data["draw"]
+    omgang = draw.get("drawNumber", omgang_nr or "Okänd")
+
+    utdelning = {13: 0.0, 12: 0.0, 11: 0.0, 10: 0.0}
+    facit_events = {}
+    try:
+        r_res = requests.get(f"{API_BAS}/{omgang}/result", headers=HEADERS, timeout=10)
+        if r_res.status_code == 200:
+            res_data = r_res.json().get("result", {})
+            for idx, ev in enumerate(res_data.get("events", [])[:13]):
+                facit_events[idx] = ev.get("outcome", "").strip().upper()
+            for dist in res_data.get("distribution", []):
+                namn = str(dist.get("name", ""))
+                raw = str(dist.get("amount", "0")).replace(" ", "").replace(",", ".")
+                try:
+                    belopp = float(raw)
+                except ValueError:
+                    belopp = 0.0
+                for n in (13, 12, 11, 10):
+                    if f"{n} rätt" in namn:
+                        utdelning[n] = belopp
+    except Exception:
+        pass
+
+    matcher_info = []
+    streck_matris = np.zeros((13, 3), dtype=np.float64)
+    aktuella_tecken = []
+
+    for idx, ev in enumerate(draw.get("drawEvents", [])[:13]):
+        namn = ev.get("eventDescription", f"Match {idx+1}")
         sf = ev.get("svenskaFolket", {})
         p1, px, p2 = float(sf.get("one", 33)), float(sf.get("x", 33)), float(sf.get("two", 34))
         streck_matris[idx] = [p1, px, p2]
-        matcher.append({"Match": idx + 1, "Lag": ev.get("eventDescription", ""), "1 (%)": p1, "X (%)": px, "2 (%)": p2})
-    return f"{omgang} ({namn})" if namn else str(omgang), matcher, streck_matris
 
-def kor_reducering_fran_df(df, streck_matris, n_matcher, extra_marginal=0.0):
-    rader = hamta_grundmatris(n_matcher)
-    rad_streck = streck_matris[np.arange(n_matcher), rader]
-    rank_matris = np.argsort(np.argsort(-streck_matris, axis=1), axis=1)
-    rad_rank = rank_matris[np.arange(n_matcher), rader]
-    aktiva_df = df[df["Aktiv"].astype(str).str.strip().str.upper() == "JA"].copy()
-    aktiva_df["_prio"] = aktiva_df["Typ"].astype(str).str.strip().str.upper().apply(lambda t: 1 if t.startswith("INTERVALL") else 0)
-    aktiva_df = aktiva_df.sort_values("_prio")
+        match_data = ev.get("match", {})
+        status = match_data.get("status", "Ej startad")
+        h_score = match_data.get("homeScore")
+        a_score = match_data.get("awayScore")
 
-    for _, row in aktiva_df.iterrows():
-        if rader.shape.__getitem__(0) == 0: break
-        typ = str(row["Typ"]).strip().upper()
-        v1, v2, p_min, p_max = row["Varde1"], row["Varde2"], row["ProcentMin"], row["ProcentMax"]
-        marg = tolka_marginal(row["Marginal"]) + extra_marginal
-        if typ == "ANTAL_1": s = np.sum(rader==0, axis=1); ok = (s >= float(v1)) & (s <= float(v2))
-        elif typ == "ANTAL_X": s = np.sum(rader==1, axis=1); ok = (s >= float(v1)) & (s <= float(v2))
-        elif typ == "ANTAL_2": s = np.sum(rader==2, axis=1); ok = (s >= float(v1)) & (s <= float(v2))
-        elif typ == "ANTAL_FAVORITER": s = np.sum(rad_rank==0, axis=1); ok = (s >= float(v1)) & (s <= float(v2))
-        elif typ == "ANTAL_ANDRAHAND": s = np.sum(rad_rank==1, axis=1); ok = (s >= float(v1)) & (s <= float(v2))
-        elif typ == "ANTAL_SKRALLAR": s = np.sum(rad_rank==2, axis=1); ok = (s >= float(v1)) & (s <= float(v2))
-        elif typ == "POANGSUMMA": p = np.sum(rad_rank + 1, axis=1); ok = (p >= float(v1)) & (p <= float(v2))
-        elif typ == "RAD_ODDS":
-            odds = 1.0 / np.prod(np.maximum(rad_streck, 1.0) / 100.0, axis=1)
-            ok = (odds >= float(v1)) & (odds <= float(v2))
-        elif typ == "FALLANDE_FAVORITER":
-            grans = float(p_min) if pd.notna(p_min) and str(p_min).strip() != "" else 65.0
-            har_stor_fav = (np.max(streck_matris, axis=1) >= grans)
-            foll = np.sum((rad_rank > 0) & har_stor_fav, axis=1)
-            ok = (foll >= float(v1)) & (foll <= float(v2))
-        elif typ == "SKRALL_SUMMA":
-            ss = np.sum(np.where(rad_rank > 0, rad_streck, 0.0), axis=1)
-            ok = (ss >= float(v1)) & (ss <= float(v2))
-        elif typ == "STRECKSUMMA": ss = np.sum(rad_streck, axis=1); ok = (ss >= float(v1)) & (ss <= float(v2))
-        elif typ == "TOPP_STRECKADE":
-            tr = np.partition(streck_matris.flatten(), -int(p_min))[-int(p_min)]
-            t = np.sum(rad_streck >= tr, axis=1); ok = (t >= float(v1)) & (t <= float(v2))
-        elif typ == "BOTTEN_STRECKADE":
-            tr = np.partition(streck_matris.flatten(), int(p_min)-1)[int(p_min)-1]
-            t = np.sum(rad_streck <= tr, axis=1); ok = (t >= float(v1)) & (t <= float(v2))
-        elif typ in ("INTERVALL_1", "INTERVALL_X", "INTERVALL_2", "INTERVALL_ALLA"):
-            in_int = (rad_streck >= max(0.0, float(p_min)-marg)) & (rad_streck <= min(100.0, float(p_max)+marg))
-            if typ == "INTERVALL_1": t = np.sum((rader==0) & in_int, axis=1)
-            elif typ == "INTERVALL_X": t = np.sum((rader==1) & in_int, axis=1)
-            elif typ == "INTERVALL_2": t = np.sum((rader==2) & in_int, axis=1)
-            else: t = np.sum(in_int, axis=1)
-            ok = (t >= float(v1)) & (t <= float(v2))
-        else: continue
-        rader, rad_streck, rad_rank = rader[ok], rad_streck[ok], rad_rank[ok]
-    return rader, len(aktiva_df)
-st.title("⚽ Svenska Spel Mobilmotor")
-
-valt_spel = st.radio("Välj kupong:", list(SPEL_INFO.keys()), horizontal=True)
-cfg = SPEL_INFO.get(valt_spel)
-flik_namn = cfg.get("flik")
-n_matcher = cfg.get("matcher")
-
-uppladdad_fil = st.file_uploader("Ladda upp din villkor.xlsx", type=["xlsx"])
-nyckel_state = f"df_{flik_namn}"
-
-if uppladdad_fil is not None:
-    fil_id = f"{uppladdad_fil.name}_{uppladdad_fil.size}_{flik_namn}"
-    if st.session_state.get("senaste_id") != fil_id:
-        xl = pd.ExcelFile(uppladdad_fil)
-        mal_flik = flik_namn if flik_namn in xl.sheet_names else "Villkor"
-        df_in = xl.parse(mal_flik)
-        for col in ["Aktiv", "Typ", "Varde1", "Varde2", "ProcentMin", "ProcentMax", "Marginal", "Källa / Kommentar"]:
-            if col not in df_in.columns: df_in[col] = ""
-        st.session_state[nyckel_state] = df_in[["Aktiv", "Typ", "Varde1", "Varde2", "ProcentMin", "ProcentMax", "Marginal", "Källa / Kommentar"]]
-        st.session_state["senaste_id"] = fil_id
-
-if nyckel_state not in st.session_state:
-    if n_matcher == 8:
-        st.session_state[nyckel_state] = pd.DataFrame([
-            {"Aktiv": "JA", "Typ": "STRECKSUMMA", "Varde1": 275, "Varde2": 365, "ProcentMin": None, "ProcentMax": None, "Marginal": "", "Källa / Kommentar": "Topptipset strecksumma"},
-            {"Aktiv": "JA", "Typ": "POANGSUMMA", "Varde1": 11, "Varde2": 18, "ProcentMin": None, "ProcentMax": None, "Marginal": "", "Källa / Kommentar": "Rankpoäng 11-18"},
-        ])
-    else:
-        st.session_state[nyckel_state] = pd.DataFrame([
-            {"Aktiv": "JA", "Typ": "STRECKSUMMA", "Varde1": 440, "Varde2": 570, "ProcentMin": None, "ProcentMax": None, "Marginal": "", "Källa / Kommentar": "Strecksumma 13 matcher"},
-            {"Aktiv": "JA", "Typ": "POANGSUMMA", "Varde1": 19, "Varde2": 28, "ProcentMin": None, "ProcentMax": None, "Marginal": "", "Källa / Kommentar": "Rankpoäng 19-28"},
-        ])
-
-st.subheader(f"🎛️ Inställningar ({flik_namn})")
-extra_marginal = st.slider("Extra marginal på alla intervall (± procentenheter)", -3.0, 5.0, 0.0, 0.5)
-
-with st.expander("✏️ Öppna villkorsredigeraren", expanded=False):
-    filter_text = st.text_input("Sök villkor", "")
-    df_att_visa = st.session_state[nyckel_state]
-    if filter_text:
-        mask = df_att_visa.apply(lambda r: r.astype(str).str.contains(filter_text, case=False).any(), axis=1)
-        redigerad_del = st.data_editor(df_att_visa[mask], num_rows="dynamic", use_container_width=True)
-        st.session_state[nyckel_state].update(redigerad_del)
-    else:
-        st.session_state[nyckel_state] = st.data_editor(df_att_visa, num_rows="dynamic", use_container_width=True)
-
-st.divider()
-if st.button(f"🔄 Hämta {cfg.get('rubrik')} & Beräkna nu", type="primary", use_container_width=True):
-    with st.spinner(f"Hämtar {cfg.get('rubrik')} & räknar igenom {3**n_matcher:,} rader...".replace(",", " ")):
-        omgang, matcher, streck_matris = hamta_live_kupong(cfg.get("api"), n_matcher)
-        aktiv_marg = extra_marginal
-        godkanda, antal_aktiva = kor_reducering_fran_df(st.session_state[nyckel_state], streck_matris, n_matcher, aktiv_marg)
-        while godkanda.shape.__getitem__(0) > 20000 and aktiv_marg > -3.0:
-            aktiv_marg -= 0.5
-            godkanda, antal_aktiva = kor_reducering_fran_df(st.session_state[nyckel_state], streck_matris, n_matcher, aktiv_marg)
-        if godkanda.shape.__getitem__(0) > 20000:
-            godkanda = godkanda[:20000]
-        kostnad = godkanda.shape.__getitem__(0)
-
-        st.success(f"{cfg.get('rubrik')} omgång {omgang} beräknad med {antal_aktiva} aktiva villkor (Marginal: {aktiv_marg})!")
-        c1, c2 = st.columns(2)
-        c1.metric("Systemkostnad", f"{kostnad:,} kr".replace(",", " "))
-        c2.metric("Antal rader", f"{kostnad:,} st".replace(",", " "))
-
-        if kostnad > 2200:
-            st.warning(f"⚠️ {kostnad:,} rader överstiger 2 200 rader för en fil. Systemet delas upp med 2 200, 2 199 osv. rader per fil.".replace(",", " "))
-
-        if kostnad > 0:
-            tecken_map = np.array(["1", "X", "2"])
-            prefix = cfg.get("rubrik").lower()
-            start_idx = 0
-            del_nr = 1
-            while start_idx < kostnad:
-                max_for_denna_del = max(1, MAX_RADER_PER_FIL - (del_nr - 1))
-                slut_idx = min(start_idx + max_for_denna_del, kostnad)
-                del_rader = tecken_map[godkanda[start_idx:slut_idx]]
-                antal_i_del = len(del_rader)
-                filnamn = f"{prefix}_system.txt" if (del_nr == 1 and slut_idx == kostnad) else f"{prefix}_del{del_nr}_{antal_i_del}rader.txt"
-                fil_innehall = f"{cfg.get('rubrik')}\n" + "\n".join("E," + ",".join(r) for r in del_rader)
-                st.download_button(f"📥 Del {del_nr}: Ladda ner {filnamn} ({antal_i_del:,} rader)".replace(",", " "), fil_innehall, filnamn, "text/plain", use_container_width=True, key=f"dl_{del_nr}")
-                start_idx = slut_idx
-                del_nr += 1
-
-            st.link_button("🚀 2. Öppna Spela Tillsammans", cfg.get("url_tills"), use_container_width=True)
-            st.link_button(f"⚽ Alt: Öppna {cfg.get('rubrik')}", cfg.get("url_egen"), use_container_width=True)
+        if h_score is not None and a_score is not None:
+            h, a = int(h_score), int(a_score)
+            resultat_str = f"{h} - {a}"
+            tecken = "1" if h > a else ("X" if h == a else "2")
+        elif idx in facit_events and facit_events[idx] in ("1", "X", "2"):
+            resultat_str = "Slut"
+            tecken = facit_events[idx]
+            status = "Avslutad"
         else:
-            st.warning("0 rader klarade villkoren! Dra reglaget 'Extra marginal' åt höger och beräkna igen.")
+            resultat_str = "- : -"
+            tecken = None
 
-        with st.expander("Visa veckans live-procent"):
-            st.dataframe(matcher, use_container_width=True)
+        aktuella_tecken.append(tecken)
+        matcher_info.append({
+            "Match": idx + 1, "Lag": namn, "Ställning": resultat_str,
+            "Tecken": tecken if tecken else "Ej startad", "Status": status,
+            "1 (%)": p1, "X (%)": px, "2 (%)": p2
+        })
+
+    return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning
+
+def spara_system_rader(omgang, rader_lista):
+    with open(SPARAD_SYSTEM_FIL, "w", encoding="utf-8") as f:
+        json.dump({"omgang": omgang, "rader": rader_lista}, f)
+
+def las_system_rader():
+    if not os.path.exists(SPARAD_SYSTEM_FIL):
+        return None, []
+    with open(SPARAD_SYSTEM_FIL, "r", encoding="utf-8") as f:
+        data = json.load(f)
+        return data.get("omgang"), data.get("rader", [])
+flik_live, flik_prov, flik_admin = st.tabs([
+    "🏆 Bolagets Live-rättning",
+    "🎮 Torrkör & Prognos (Utan fil)",
+    "🔒 Spelläggare (Lösenord)"
+])
+
+with flik_live:
+    st.title("🏆 Bolagsspelet – Live-rättning")
+    sparad_omgang, rader = las_system_rader()
+
+    if not rader:
+        st.info("Inget system är publicerat för veckans omgång ännu. Återkom före spelstopp!")
+    else:
+        st.caption(f"Publicerat bolagsspel: **Omgång {sparad_omgang}** | Totalt **{len(rader):,} rader**".replace(",", " "))
+
+        rattningslage = st.radio(
+            "Välj visningsläge:",
+            [
+                "📡 Live-rättning just nu (Realtid)",
+                "📋 Rätta i efterhand – Hela resultatet på en gång",
+                "🎯 Rätta / Simulera match för match (Steg-för-steg)"
+            ]
+        )
+
+        if rattningslage == "📡 Live-rättning just nu (Realtid)":
+            if st.button("🔄 Uppdatera ställning & rätta rader", type="primary", use_container_width=True):
+                st.rerun()
+            omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(None)
+        else:
+            col_omg, col_btn = st.columns([2, 1])
+            with col_omg:
+                vald_omgang = st.number_input("Omgångsnummer:", value=int(sparad_omgang) if str(sparad_omgang).isdigit() else 4982, step=1)
+            with col_btn:
+                st.write("")
+                st.write("")
+                st.button("📥 Hämta facit", use_container_width=True)
+            omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(int(vald_omgang))
+
+        tecken_att_ratta = list(aktuella_tecken)
+        if rattningslage == "🎯 Rätta / Simulera match för match (Steg-för-steg)":
+            antal_avgjorda = st.slider("Antal spelade matcher (0 = före avspark, 13 = fulltid)", 0, 13, 13)
+            with st.expander("🎛️ Välj tecken match för match (1 / X / 2 / Öppen)", expanded=True):
+                manuella_tecken = []
+                for idx in range(13):
+                    lag_namn = matcher_info[idx]["Lag"]
+                    facit_t = aktuella_tecken[idx] if idx < antal_avgjorda else None
+                    alternativ = ["Öppen (Kvar)", "1", "X", "2"]
+                    default_idx = alternativ.index(facit_t) if facit_t in alternativ else 0
+                    val = st.selectbox(f"Match {idx+1}: {lag_namn}", alternativ, index=default_idx, key=f"m_sim_{idx}")
+                    manuella_tecken.append(None if val == "Öppen (Kvar)" else val)
+                tecken_att_ratta = manuella_tecken
+
+        rader_arr = np.array(rader)
+        potentiella_ratt = np.zeros(len(rader_arr), dtype=int)
+        antal_oppna = 0
+        for i, tecken in enumerate(tecken_att_ratta):
+            if tecken is None:
+                potentiella_ratt += 1
+                antal_oppna += 1
+            else:
+                potentiella_ratt += (rader_arr[:, i] == tecken)
+
+        kvar_13, kvar_12, kvar_11, kvar_10 = int(np.sum(potentiella_ratt == 13)), int(np.sum(potentiella_ratt == 12)), int(np.sum(potentiella_ratt == 11)), int(np.sum(potentiella_ratt == 10))
+        st.subheader(f"📊 {'Kvarvarande vinstchans (' + str(antal_oppna) + ' matcher kvar)' if antal_oppna > 0 else 'Slutresultat (Alla 13 matcher rättade)'}")
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("13 rätt", f"{kvar_13:,} st".replace(",", " "))
+        c2.metric("12 rätt", f"{kvar_12:,} st".replace(",", " "))
+        c3.metric("11 rätt", f"{kvar_11:,} st".replace(",", " "))
+        c4.metric("10 rätt", f"{kvar_10:,} st".replace(",", " "))
+
+        if antal_oppna == 0 and any(utdelning.values()):
+            total_vinst = (kvar_13 * utdelning[13]) + (kvar_12 * utdelning[12]) + (kvar_11 * utdelning[11]) + (kvar_10 * utdelning[10])
+            st.success(f"💰 **Total vinst:** {total_vinst:,.0f} kr".replace(",", " "))
+
+        st.divider()
+        visnings_tabell = [{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)]
+        st.dataframe(pd.DataFrame(visnings_tabell), use_container_width=True, hide_index=True)
+with flik_prov:
+    st.title("🎮 Torrkör & Prognos (Utan fil)")
+    st.info("Testa valfritt belopp och se prognos, spelvärde samt hur många rätt/vinst systemet ger – helt utan att ladda ner någon kupongfil.")
+
+    col_b, col_o = st.columns(2)
+    with col_b:
+        prov_budget = st.number_input("Fiktivt spelbelopp (kr):", min_value=100, max_value=20000, value=1000, step=100)
+    with col_o:
+        prov_omg_val = st.selectbox("Välj omgång:", ["Veckans aktuella kupong (Live)", "Valfri tidigare omgång"])
+
+    vald_historisk_nr = None
+    if prov_omg_val == "Valfri tidigare omgång":
+        vald_historisk_nr = st.number_input("Ange omgångsnummer:", min_value=3000, max_value=6000, value=4981, step=1)
+
+    if st.button("🚀 Kör torrkörning & visa prognos", type="primary", use_container_width=True):
+        with st.spinner("Beräknar prognos, spelvärde och utfall..."):
+            omgang_p, matcher_p, streck_p, tecken_p, utd_p = hamta_kupong_och_resultat(vald_historisk_nr)
+            valda_p, snitt_ev_p = kor_super_reducering_app(streck_p, int(prov_budget))
+            n_p = len(valda_p)
+            tecken_map = np.array(["1", "X", "2"])
+            valda_str_p = tecken_map[valda_p]
+
+            rad_streck_p = streck_p[np.arange(13), valda_p]
+            sannolikheter = np.prod(rad_streck_p / 100.0, axis=1)
+            chans_13 = float(np.sum(sannolikheter)) * 100.0
+            uppskattad_utd = np.median(1.0 / np.maximum(sannolikheter, 1e-9)) * 0.65
+
+            try:
+                omg_datum = date(2026, 12, 5) + timedelta(days=(int(omgang_p) - 4982) * 7)
+                ar_guldmanad = omg_datum.month in (9, 10, 11, 12)
+            except Exception:
+                ar_guldmanad = True
+
+            ska_spelas = (snitt_ev_p >= 1.15) or (ar_guldmanad and snitt_ev_p >= 1.00)
+
+            st.subheader(f"📈 Prognos & Spelvärde – Omgång {omgang_p}")
+            if ska_spelas:
+                st.success(f"🟢 **GRÖNT LJUS – SPELVÄRT!** (Spelvärde {snitt_ev_p:.2f}x | Beräknad 13-rättsutdelning: ca {uppskattad_utd:,.0f} kr)".replace(",", " "))
+            else:
+                st.error(f"🔴 **VILA – STÅ ÖVER DENNA OMGÅNG** (Lågt spelvärde {snitt_ev_p:.2f}x eller svag säsongsmånad | Beräknad 13r-utd.: ca {uppskattad_utd:,.0f} kr)".replace(",", " "))
+
+            p1_c, p2_c, p3_c = st.columns(3)
+            p1_c.metric("Spelvärde (EV)", f"{snitt_ev_p:.2f}x", "Grönt ljus" if ska_spelas else "Vila")
+            p2_c.metric("Vinstchans 13 rätt", f"{chans_13:.2f}%")
+            p3_c.metric("Beräknad 13r-utd.", f"{uppskattad_utd:,.0f} kr".replace(",", " "))
+
+            pot_p = np.zeros(n_p, dtype=int)
+            oppna_p = 0
+            for i, t in enumerate(tecken_p):
+                if t is None:
+                    pot_p += 1
+                    oppna_p += 1
+                else:
+                    pot_p += (valda_str_p[:, i] == t)
+
+            r13, r12, r11, r10 = int(np.sum(pot_p == 13)), int(np.sum(pot_p == 12)), int(np.sum(pot_p == 11)), int(np.sum(pot_p == 10))
+            st.subheader(f"📊 {'Kvarvarande rätt just nu' if oppna_p > 0 else 'Slutresultat'}")
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("13 rätt", f"{r13:,} st".replace(",", " "))
+            c2.metric("12 rätt", f"{r12:,} st".replace(",", " "))
+            c3.metric("11 rätt", f"{r11:,} st".replace(",", " "))
+            c4.metric("10 rätt", f"{r10:,} st".replace(",", " "))
+
+            if oppna_p == 0 and any(utd_p.values()):
+                vinst_p = (r13 * utd_p[13]) + (r12 * utd_p[12]) + (r11 * utd_p[11]) + (r10 * utd_p[10])
+                netto_p = vinst_p - n_p
+                st.metric("Simulerad vinst / Netto", f"{vinst_p:,.0f} kr".replace(",", " "), f"{netto_p:+,.0f} kr".replace(",", " "))
+
+            tabell_p = []
+            for idx, m in enumerate(matcher_p):
+                v1 = round(np.sum(valda_p[:, idx] == 0) / n_p * 100, 0) if n_p else 0
+                vx = round(np.sum(valda_p[:, idx] == 1) / n_p * 100, 0) if n_p else 0
+                v2 = round(np.sum(valda_p[:, idx] == 2) / n_p * 100, 0) if n_p else 0
+                tabell_p.append({
+                    "Match": m["Match"], "Lag": m["Lag"],
+                    "Svenska Folket": f"{m['1 (%)']:.0f}-{m['X (%)']:.0f}-{m['2 (%)']:.0f}%",
+                    "Systemfördelning": f"{v1:.0f}-{vx:.0f}-{v2:.0f}%",
+                    "Resultat": tecken_p[idx] if tecken_p[idx] else "⏳ Kvar"
+                })
+            st.dataframe(pd.DataFrame(tabell_p), use_container_width=True, hide_index=True)
+
+with flik_admin:
+    st.header("🔒 Spelläggare (Skarpt spel & Publicering)")
+    losen = st.text_input("Ange spelläggarlösenord", type="password")
+
+    if losen == ADMIN_LOSENORD:
+        st.success("Inloggad som spelläggare")
+        skarp_budget = st.number_input("Veckans skarpa spelbelopp (kr):", min_value=100, max_value=20000, value=2200, step=100)
+
+        if st.button("⚙️ Generera skarpt system & ladda ner .txt-fil", type="primary"):
+            with st.spinner("Bygger veckans system..."):
+                omgang_nu, _, streck_nu, _, _ = hamta_kupong_och_resultat(None)
+                valda_skarp, _ = kor_super_reducering_app(streck_nu, int(skarp_budget))
+                kostnad = len(valda_skarp)
+                tecken_map = np.array(["1", "X", "2"])
+                rader_str_lista = [list(r) for r in tecken_map[valda_skarp]]
+                spara_system_rader(omgang_nu, rader_str_lista)
+                st.success(f"Klart! {kostnad:,} rader är nu publicerade i 'Bolagets Live-rättning'!".replace(",", " "))
+
+                antal_filer = math.ceil(kostnad / MAX_RADER_PER_FIL)
+                for del_nr in range(antal_filer):
+                    del_rader = tecken_map[valda_skarp[del_nr * MAX_RADER_PER_FIL : min((del_nr + 1) * MAX_RADER_PER_FIL, kostnad)]]
+                    filnamn = "stryktipset_system.txt" if antal_filer == 1 else f"stryktipset_del{del_nr + 1}.txt"
+                    fil_innehall = "Stryktipset\n" + "\n".join("E," + ",".join(r) for r in del_rader)
+                    st.download_button(f"📥 Ladda ner {filnamn} ({len(del_rader):,} rader)".replace(",", " "), fil_innehall, filnamn, "text/plain", key=f"dl_skarp_{del_nr}")
+    elif losen != "":
+        st.error("Fel lösenord")
