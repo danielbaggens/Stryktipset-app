@@ -412,21 +412,47 @@ with flik_admin:
         st.success("Inloggad som spelläggare")
         skarp_budget = st.number_input("Veckans skarpa spelbelopp (kr):", min_value=100, max_value=20000, value=2200, step=100)
 
-        if st.button("⚙️ Generera skarpt system & ladda ner .txt-fil", type="primary"):
-            with st.spinner("Bygger veckans system..."):
-                omgang_nu, _, streck_nu, _, _ = hamta_kupong_och_resultat(None)
-                valda_skarp, _ = kor_super_reducering_app(streck_nu, int(skarp_budget))
-                kostnad = len(valda_skarp)
-                tecken_map = np.array(["1", "X", "2"])
-                rader_str_lista = [list(r) for r in tecken_map[valda_skarp]]
-                spara_system_rader(omgang_nu, rader_str_lista)
-                st.success(f"Klart! {kostnad:,} rader är nu publicerade i 'Bolagets Live-rättning'!".replace(",", " "))
+        with st.spinner("Analyserar veckans kupong & spelvärde..."):
+            omgang_nu, _, streck_nu, _, _ = hamta_kupong_och_resultat(None)
+            valda_skarp, snitt_ev_nu = kor_super_reducering_app(streck_nu, int(skarp_budget))
+            rad_streck_nu = streck_nu[np.arange(13), valda_skarp]
+            sann_nu = np.prod(rad_streck_nu / 100.0, axis=1)
+            chans_13_nu = float(np.sum(sann_nu)) * 100.0
+            utd_13_nu = np.median(1.0 / np.maximum(sann_nu, 1e-9)) * 0.65
 
-                antal_filer = math.ceil(kostnad / MAX_RADER_PER_FIL)
-                for del_nr in range(antal_filer):
-                    del_rader = tecken_map[valda_skarp[del_nr * MAX_RADER_PER_FIL : min((del_nr + 1) * MAX_RADER_PER_FIL, kostnad)]]
-                    filnamn = "stryktipset_system.txt" if antal_filer == 1 else f"stryktipset_del{del_nr + 1}.txt"
-                    fil_innehall = "Stryktipset\n" + "\n".join("E," + ",".join(r) for r in del_rader)
-                    st.download_button(f"📥 Ladda ner {filnamn} ({len(del_rader):,} rader)".replace(",", " "), fil_innehall, filnamn, "text/plain", key=f"dl_skarp_{del_nr}")
+            try:
+                omg_datum_nu = date(2026, 12, 5) + timedelta(days=(int(omgang_nu) - 4982) * 7)
+                ar_guldmanad_nu = omg_datum_nu.month in (9, 10, 11, 12)
+            except Exception:
+                ar_guldmanad_nu = True
+
+            ska_spelas_nu = (snitt_ev_nu >= 1.15) or (ar_guldmanad_nu and snitt_ev_nu >= 1.00)
+
+        st.subheader(f"🚦 Rekommendation för Omgång {omgang_nu}")
+        if ska_spelas_nu:
+            st.success(f"🟢 **GRÖNT LJUS – SPELVÄRT!** (Spelvärdesfaktor {snitt_ev_nu:.2f}x | Beräknad 13r-utd.: ca {utd_13_nu:,.0f} kr | Vinstchans 13r: {chans_13_nu:.2f}%)".replace(",", " "))
+        else:
+            st.error(f"🔴 **VILA – STÅ ÖVER DENNA OMGÅNG** (Lågt spelvärde {snitt_ev_nu:.2f}x eller svag säsongsmånad | Beräknad 13r-utd.: ca {utd_13_nu:,.0f} kr)".replace(",", " "))
+
+        if st.button("⚙️ Generera skarpt system & ladda ner .txt-fil", type="primary"):
+            kostnad = len(valda_skarp)
+            tecken_map = np.array(["1", "X", "2"])
+            rader_str_lista = [list(r) for r in tecken_map[valda_skarp]]
+            spara_system_rader(omgang_nu, rader_str_lista)
+            st.success(f"Klart! {kostnad:,} rader är nu publicerade i 'Bolagets Live-rättning'!".replace(",", " "))
+
+            antal_filer = math.ceil(kostnad / MAX_RADER_PER_FIL)
+            for del_nr in range(antal_filer):
+                del_rader = tecken_map[valda_skarp[del_nr * MAX_RADER_PER_FIL : min((del_nr + 1) * MAX_RADER_PER_FIL, kostnad)]]
+                filnamn = "stryktipset_system.txt" if antal_filer == 1 else f"stryktipset_del{del_nr + 1}.txt"
+                fil_innehall = "Stryktipset\n" + "\n".join("E," + ",".join(r) for r in del_rader)
+                st.download_button(f"📥 Ladda ner {filnamn} ({len(del_rader):,} rader)".replace(",", " "), fil_innehall, filnamn, "text/plain", key=f"dl_skarp_{del_nr}")
+
+        st.divider()
+        if st.button("🗑️ Rensa publicerat spel från Live-rättningen"):
+            if os.path.exists(SPARAD_SYSTEM_FIL):
+                os.remove(SPARAD_SYSTEM_FIL)
+            st.info("Live-rättningen är nu tömd.")
+            st.rerun()
     elif losen != "":
         st.error("Fel lösenord")
