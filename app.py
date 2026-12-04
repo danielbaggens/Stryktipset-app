@@ -191,7 +191,6 @@ def kor_super_reducering_app(streck_m, max_budget):
 
     return sorterade[valda_idx], snitt_ev
 
-@st.cache_data
 def berakna_rutnat_block(budget, filtrerade_omg_tuple):
     karta = {"1": 0, "X": 1, "2": 2}
     rutnat = []
