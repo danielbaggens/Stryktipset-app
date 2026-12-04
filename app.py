@@ -232,15 +232,17 @@ def berakna_manadstabell(budget, filtrerade_omg_lista):
         mk = sum(x["kost"] for x in poster)
         mv = sum(x["vinst"] for x in poster)
         roi_val = (mv / mk * 100.0) if mk > 0 else 0.0
+        roi_ikon = "🟢" if roi_val >= 100.0 else "🔴"
         rad_dict = {
             "Månad": manad_namn[m],
-            "ROI": f"{roi_val:.1f}%" if mk > 0 else "-"
+            "ROI": f"{roi_ikon} {roi_val:.1f}%" if mk > 0 else "-"
         }
         for c_i in range(max_kol):
             kol_namn = f"Omg {c_i + 1}"
             if c_i < len(poster):
                 p = poster[c_i]
-                rad_dict[kol_namn] = f"#{p['omg']} ({p['netto']:+,.0f} kr)".replace(",", " ")
+                ikon = "🟢" if p["netto"] > 0 else "🔴"
+                rad_dict[kol_namn] = f"{ikon} #{p['omg']} ({p['netto']:+,.0f} kr)".replace(",", " ")
             else:
                 rad_dict[kol_namn] = ""
         rader_tabell.append(rad_dict)
@@ -322,19 +324,9 @@ def las_system_rader():
         return data.get("omgang"), data.get("rader", [])
 def farga_celler_manadstabell(val):
     s = str(val).strip()
-    if not s or s == "-":
-        return ""
-    if s.endswith("%"):
-        try:
-            roi_num = float(s.replace("%", "").replace(",", "."))
-            if roi_num >= 100.0:
-                return "background-color: #d4edda; color: #155724; font-weight: bold;"
-            return "background-color: #f8d7da; color: #721c24;"
-        except ValueError:
-            return ""
-    if "(+" in s:
+    if s.startswith("🟢"):
         return "background-color: #d4edda; color: #155724; font-weight: bold;"
-    if "(-" in s:
+    if s.startswith("🔴"):
         return "background-color: #f8d7da; color: #721c24;"
     return ""
 
@@ -466,8 +458,12 @@ def rita_app():
             st.error("🔴 " + sum_txt)
 
         st.subheader(f"📅 Månadsvis ROI & Utfall per omgång vid {prov_budget:,} kr/vecka".replace(",", " "))
-        styler = df_manad_tabell.style.map(farga_celler_manadstabell, subset=df_manad_tabell.columns[1:])
-        st.dataframe(styler, hide_index=True, height=460)
+        try:
+            map_fn = getattr(df_manad_tabell.style, "map", df_manad_tabell.style.applymap)
+            styler = map_fn(farga_celler_manadstabell, subset=df_manad_tabell.columns[1:])
+            st.dataframe(styler, hide_index=True, height=460)
+        except Exception:
+            st.dataframe(df_manad_tabell, hide_index=True, height=460)
         st.divider()
         vald_nr = None
         if vald_detalj_str != "Veckans aktuella kupong (Live & Prognos)":
