@@ -19,13 +19,7 @@ MAX_RADER_PER_FIL = 2200
 
 @st.cache_data
 def ladda_modell_och_grundmatris():
-    alla_rader = np.array(list(itertools.product([0, 1, 2], repeat=13)), dtype=np.int8)
-    c1 = np.sum(alla_rader == 0, axis=1)
-    cx = np.sum(alla_rader == 1, axis=1)
-    c2 = np.sum(alla_rader == 2, axis=1)
-    byten_arr = np.sum(alla_rader[:, :-1] != alla_rader[:, 1:], axis=1)
-
-    varde_kvot = np.ones((3, 101))
+    varde_kvot = np.ones((3, 101), dtype=np.float32)
     lut_1x2 = np.ones((14, 14, 14), dtype=bool)
     lut_fms = np.ones((14, 14, 14), dtype=bool)
     lut_sb = np.ones((45, 14), dtype=bool)
@@ -35,8 +29,8 @@ def ladda_modell_och_grundmatris():
     if os.path.exists(EXCEL_FIL):
         wb = openpyxl.load_workbook(EXCEL_FIL, data_only=True, read_only=True)
         ws = wb["Historik"]
-        spelade = np.zeros((3, 101))
-        vunna = np.zeros((3, 101))
+        spelade = np.zeros((3, 101), dtype=np.int32)
+        vunna = np.zeros((3, 101), dtype=np.int32)
         karta = {"1": 0, "X": 1, "2": 2}
         frekv_1x2, frekv_fms = {}, {}
         lut_sb = np.zeros((45, 14), dtype=bool)
@@ -126,8 +120,14 @@ def ladda_modell_och_grundmatris():
             s_low, s_high = np.percentile(ssum_100k, [2.5, 97.5])
             lp_low, lp_high = np.percentile(logp_100k, [8.0, 82.0])
 
-    mask_1x2 = lut_1x2[c1, cx, c2]
-    return alla_rader[mask_1x2], byten_arr[mask_1x2], varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high, historik_lista
+    # Generera enbart godkända rader direkt (sparar >80% RAM-minne på servern)
+    godkanda_list = [
+        r for r in itertools.product((0, 1, 2), repeat=13)
+        if lut_1x2[r.count(0), r.count(1), r.count(2)]
+    ]
+    rader_bas = np.array(godkanda_list, dtype=np.uint8)
+    byten_bas = np.sum(rader_bas[:, :-1] != rader_bas[:, 1:], axis=1, dtype=np.uint8)
+    return rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, float(s_low), float(s_high), float(lp_low), float(lp_high), historik_lista
 def kor_super_reducering_app(streck_m, max_budget):
     rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high, _ = ladda_modell_och_grundmatris()
     match_idx = np.arange(13)
@@ -210,7 +210,7 @@ def bygg_manadstabell_html(budget, filtrerade_omg_lista):
         valda, _ = kor_super_reducering_app(streck_m, int(budget))
         kost = len(valda)
         if kost > 0:
-            ratt_arr = np.array([karta[t] for t in post["rad"]], dtype=np.int8)
+            ratt_arr = np.array([karta[t] for t in post["rad"]], dtype=np.uint8)
             ratt = np.sum(valda == ratt_arr, axis=1)
             r13, r12, r11, r10 = int(np.sum(ratt == 13)), int(np.sum(ratt == 12)), int(np.sum(ratt == 11)), int(np.sum(ratt == 10))
             vinst = (r13 * post["u13"]) + (r12 * post["u12"]) + (r11 * post["u11"]) + (r10 * post["u10"])
