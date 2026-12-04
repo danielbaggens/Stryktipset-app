@@ -30,6 +30,7 @@ def ladda_modell_och_grundmatris():
     lut_fms = np.ones((14, 14, 14), dtype=bool)
     lut_sb = np.ones((45, 14), dtype=bool)
     s_low, s_high, lp_low, lp_high = 350.0, 650.0, -25.0, -10.0
+    historik_lista = []
 
     if os.path.exists(EXCEL_FIL):
         df_h = pd.read_excel(EXCEL_FIL, sheet_name="Historik")
@@ -45,9 +46,28 @@ def ladda_modell_och_grundmatris():
             if len(rad) != 13:
                 continue
             u13 = float(row.iloc[2] or 0)
+            u12 = float(row.iloc[3] or 0)
+            u11 = float(row.iloc[4] or 0)
+            u10 = float(row.iloc[5] or 0)
             s1 = [float(x) for x in str(row.iloc[6]).split(",")]
             sx = [float(x) for x in str(row.iloc[7]).split(",")]
             s2 = [float(x) for x in str(row.iloc[8]).split(",")]
+
+            if u13 > 0 or u12 > 0 or u11 > 0:
+                omg_val = int(row.iloc[0]) if str(row.iloc[0]).isdigit() else row.iloc[0]
+                try:
+                    d_obj = date(2026, 12, 5) + timedelta(days=(int(omg_val) - 4982) * 7)
+                    manad_nr = d_obj.month
+                    datum_str = d_obj.isoformat()
+                except Exception:
+                    manad_nr = 10
+                    datum_str = ""
+                historik_lista.append({
+                    "omg": omg_val, "datum": datum_str, "manad": manad_nr,
+                    "kvartal": (manad_nr - 1) // 3 + 1,
+                    "rad": rad, "u13": u13, "u12": u12, "u11": u11, "u10": u10,
+                    "s1": s1, "sx": sx, "s2": s2
+                })
 
             for i in range(13):
                 triss = [s1[i], sx[i], s2[i]]
@@ -102,9 +122,9 @@ def ladda_modell_och_grundmatris():
             lp_low, lp_high = np.percentile(logp_100k, [8.0, 82.0])
 
     mask_1x2 = lut_1x2[c1, cx, c2]
-    return alla_rader[mask_1x2], byten_arr[mask_1x2], varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high
+    return alla_rader[mask_1x2], byten_arr[mask_1x2], varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high, historik_lista
 def kor_super_reducering_app(streck_m, max_budget):
-    rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high = ladda_modell_och_grundmatris()
+    rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high, _ = ladda_modell_och_grundmatris()
     match_idx = np.arange(13)
     rad_streck = streck_m[match_idx, rader_bas]
     ssum = np.sum(rad_streck, axis=1)
@@ -171,6 +191,27 @@ def kor_super_reducering_app(streck_m, max_budget):
 
     return sorterade[valda_idx], snitt_ev
 
+@st.cache_data
+def berakna_rutnat_block(budget, filtrerade_omg_tuple):
+    karta = {"1": 0, "X": 1, "2": 2}
+    rutnat = []
+    for post in filtrerade_omg_tuple:
+        streck_m = np.column_stack((post["s1"], post["sx"], post["s2"]))
+        valda, snitt_ev = kor_super_reducering_app(streck_m, int(budget))
+        kost = len(valda)
+        if kost > 0:
+            ratt_arr = np.array([karta[t] for t in post["rad"]], dtype=np.int8)
+            ratt = np.sum(valda == ratt_arr, axis=1)
+            r13, r12, r11, r10 = int(np.sum(ratt == 13)), int(np.sum(ratt == 12)), int(np.sum(ratt == 11)), int(np.sum(ratt == 10))
+            vinst = (r13 * post["u13"]) + (r12 * post["u12"]) + (r11 * post["u11"]) + (r10 * post["u10"])
+        else:
+            r13 = r12 = r11 = r10 = 0
+            vinst = 0.0
+        rutnat.append({
+            "omg": post["omg"], "datum": post["datum"], "kost": kost, "vinst": vinst,
+            "netto": vinst - kost, "r13": r13, "r12": r12, "r11": r11, "r10": r10, "ev": snitt_ev
+        })
+    return rutnat
 def hamta_kupong_och_resultat(omgang_nr=None):
     url = API_BAS if omgang_nr is None else f"{API_BAS}/{omgang_nr}"
     resp = requests.get(url, headers=HEADERS, timeout=10)
@@ -245,9 +286,10 @@ def las_system_rader():
     with open(SPARAD_SYSTEM_FIL, "r", encoding="utf-8") as f:
         data = json.load(f)
         return data.get("omgang"), data.get("rader", [])
+
 flik_live, flik_prov, flik_admin = st.tabs([
     "🏆 Bolagets Live-rättning",
-    "🎮 Torrkör & Prognos (Utan fil)",
+    "🎮 Torrkör & Utfall (Utan fil)",
     "🔒 Spelläggare (Lösenord)"
 ])
 
@@ -324,85 +366,169 @@ with flik_live:
         visnings_tabell = [{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)]
         st.dataframe(pd.DataFrame(visnings_tabell), use_container_width=True, hide_index=True)
 with flik_prov:
-    st.title("🎮 Torrkör & Prognos (Utan fil)")
-    st.info("Testa valfritt belopp och se prognos, spelvärde samt hur många rätt/vinst systemet ger – helt utan att ladda ner någon kupongfil.")
+    st.title("🎮 Torrkör & Historiskt Utfall (Utan fil)")
+    st.info("Välj fiktivt belopp och tidsperiod (25-omgångarsintervall, positiva ROI-säsonger, kvartal eller månad). Klicka på valfri ruta för att se exakt utfall.")
 
-    col_b, col_o = st.columns(2)
+    _, _, _, _, _, _, _, _, _, historik_lista = ladda_modell_och_grundmatris()
+    historik_nyast_forst = list(reversed(historik_lista))
+
+    col_b, col_f = st.columns([1, 2])
     with col_b:
-        prov_budget = st.number_input("Fiktivt spelbelopp (kr):", min_value=100, max_value=20000, value=1000, step=100)
-    with col_o:
-        prov_omg_val = st.selectbox("Välj omgång:", ["Veckans aktuella kupong (Live)", "Valfri tidigare omgång"])
+        prov_budget = st.number_input("Fiktivt spelbelopp (kr):", min_value=100, max_value=20000, value=2200, step=100)
+    with col_f:
+        tidsfilter = st.selectbox(
+            "Välj tidsperiod / säsong:",
+            [
+                "Alla omgångar (25-intervall bakåt)",
+                "🏆 Positiv ROI: Endast Sep & Okt (411% / 211% ROI)",
+                "🍂 Positiv ROI: Hösttoppen Okt–Dec (367% / 190% ROI)",
+                "📅 Positiv ROI: Höst & Vår Aug–Maj (160% / 93% ROI)",
+                "📊 Kvartalsvis (Välj Q1–Q4)",
+                "🗓️ Månadsvis (Välj Jan–Dec)"
+            ]
+        )
 
-    vald_historisk_nr = None
-    if prov_omg_val == "Valfri tidigare omgång":
-        vald_historisk_nr = st.number_input("Ange omgångsnummer:", min_value=3000, max_value=6000, value=4981, step=1)
+    filtrerad_hist = historik_nyast_forst
+    if tidsfilter == "🏆 Positiv ROI: Endast Sep & Okt (411% / 211% ROI)":
+        filtrerad_hist = [o for o in historik_nyast_forst if o["manad"] in (9, 10)]
+    elif tidsfilter == "🍂 Positiv ROI: Hösttoppen Okt–Dec (367% / 190% ROI)":
+        filtrerad_hist = [o for o in historik_nyast_forst if o["manad"] in (10, 11, 12)]
+    elif tidsfilter == "📅 Positiv ROI: Höst & Vår Aug–Maj (160% / 93% ROI)":
+        filtrerad_hist = [o for o in historik_nyast_forst if o["manad"] in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)]
+    elif tidsfilter == "📊 Kvartalsvis (Välj Q1–Q4)":
+        q_val = st.selectbox("Välj kvartal:", ["Q1 (Jan–Mar)", "Q2 (Apr–Jun)", "Q3 (Jul–Sep)", "Q4 (Okt–Dec) – Starkast ROI"], index=3)
+        q_nr = int(q_val[1])
+        filtrerad_hist = [o for o in historik_nyast_forst if o["kvartal"] == q_nr]
+    elif tidsfilter == "🗓️ Månadsvis (Välj Jan–Dec)":
+        manader_namn = ["1 - Januari", "2 - Februari", "3 - Mars", "4 - April", "5 - Maj", "6 - Juni",
+                        "7 - Juli", "8 - Augusti", "9 - September (Positiv ROI)", "10 - Oktober (Bästa ROI)",
+                        "11 - November (Positiv ROI)", "12 - December (Positiv ROI)"]
+        m_val = st.selectbox("Välj månad:", manader_namn, index=9)
+        m_nr = int(m_val.split(" - ")[0])
+        filtrerad_hist = [o for o in historik_nyast_forst if o["manad"] == m_nr]
 
-    if st.button("🚀 Kör torrkörning & visa prognos", type="primary", use_container_width=True):
-        with st.spinner("Beräknar prognos, spelvärde och utfall..."):
-            omgang_p, matcher_p, streck_p, tecken_p, utd_p = hamta_kupong_och_resultat(vald_historisk_nr)
-            valda_p, snitt_ev_p = kor_super_reducering_app(streck_p, int(prov_budget))
-            n_p = len(valda_p)
-            tecken_map = np.array(["1", "X", "2"])
-            valda_str_p = tecken_map[valda_p]
+    tot_filtrerade = len(filtrerad_hist)
+    antal_block = max(1, math.ceil(tot_filtrerade / 25))
+    block_etiketter = []
+    for b_idx in range(antal_block):
+        s_i = b_idx * 25
+        e_i = min((b_idx + 1) * 25, tot_filtrerade)
+        if tot_filtrerade > 0:
+            omg_start = filtrerad_hist[s_i]["omg"]
+            omg_slut = filtrerad_hist[e_i - 1]["omg"]
+            block_etiketter.append(f"Omgång {s_i+1}–{e_i} bakåt (Omg {omg_start} ner till {omg_slut})")
+        else:
+            block_etiketter.append("Inga omgångar")
 
-            rad_streck_p = streck_p[np.arange(13), valda_p]
-            sannolikheter = np.prod(rad_streck_p / 100.0, axis=1)
-            chans_13 = float(np.sum(sannolikheter)) * 100.0
-            uppskattad_utd = np.median(1.0 / np.maximum(sannolikheter, 1e-9)) * 0.65
+    valt_block_str = st.selectbox("Välj 25-omgångarsintervall bakåt i tiden:", block_etiketter, index=0)
+    valt_block_idx = block_etiketter.index(valt_block_str)
+    aktuellt_block = filtrerad_hist[valt_block_idx * 25 : min((valt_block_idx + 1) * 25, tot_filtrerade)]
 
-            try:
-                omg_datum = date(2026, 12, 5) + timedelta(days=(int(omgang_p) - 4982) * 7)
-                ar_guldmanad = omg_datum.month in (9, 10, 11, 12)
-            except Exception:
-                ar_guldmanad = True
+    if "vald_prov_omg" not in st.session_state:
+        st.session_state["vald_prov_omg"] = None
 
-            ska_spelas = (snitt_ev_p >= 1.15) or (ar_guldmanad and snitt_ev_p >= 1.00)
+    if st.button("📡 Visa veckans aktuella kupong (Live & Prognos)", type="primary", use_container_width=True):
+        st.session_state["vald_prov_omg"] = None
 
+    with st.spinner("Beräknar historiskt utfall för valt belopp..."):
+        rutnat_data = berakna_rutnat_block(int(prov_budget), tuple(aktuellt_block))
+
+    if rutnat_data:
+        b_kost = sum(x["kost"] for x in rutnat_data)
+        b_vinst = sum(x["vinst"] for x in rutnat_data)
+        b_netto = b_vinst - b_kost
+        b_roi = (b_vinst / b_kost * 100.0) if b_kost > 0 else 0.0
+        b_13 = sum(x["r13"] for x in rutnat_data)
+        b_12 = sum(x["r12"] for x in rutnat_data)
+        msg_block = f"**Utfall för perioden ({len(rutnat_data)} omg à {prov_budget:,} kr):** Spelat för **{b_kost:,} kr** | Vinst: **{b_vinst:,.0f} kr** | Netto: **{b_netto:+,.0f} kr** (**ROI: {b_roi:.1f}%**) | 13r: **{b_13} st**, 12r: **{b_12} st**".replace(",", " ")
+        if b_netto > 0:
+            st.success("🟢 " + msg_block)
+        else:
+            st.error("🔴 " + msg_block)
+
+    for rad_start in range(0, len(rutnat_data), 5):
+        cols = st.columns(5)
+        for col_idx in range(5):
+            if rad_start + col_idx < len(rutnat_data):
+                item = rutnat_data[rad_start + col_idx]
+                ar_vinst = item["netto"] > 0
+                ikon = "🟢" if ar_vinst else "🔴"
+                netto_txt = f"{item['netto']:+,.0f} kr".replace(",", " ")
+                etikett = f"{ikon} {item['omg']}\n{netto_txt}"
+                with cols[col_idx]:
+                    if st.button(etikett, key=f"grid_{item['omg']}_{prov_budget}_{valt_block_idx}", use_container_width=True):
+                        st.session_state["vald_prov_omg"] = item["omg"]
+
+    st.divider()
+    vald_nr = st.session_state["vald_prov_omg"]
+    with st.spinner("Hämtar kupong och beräknar utfall..."):
+        omgang_p, matcher_p, streck_p, tecken_p, utd_p = hamta_kupong_och_resultat(vald_nr)
+        valda_p, snitt_ev_p = kor_super_reducering_app(streck_p, int(prov_budget))
+        n_p = len(valda_p)
+        tecken_map = np.array(["1", "X", "2"])
+        valda_str_p = tecken_map[valda_p]
+
+        rad_streck_p = streck_p[np.arange(13), valda_p]
+        sannolikheter = np.prod(rad_streck_p / 100.0, axis=1)
+        chans_13 = float(np.sum(sannolikheter)) * 100.0
+        uppskattad_utd = np.median(1.0 / np.maximum(sannolikheter, 1e-9)) * 0.65
+
+        try:
+            omg_datum = date(2026, 12, 5) + timedelta(days=(int(omgang_p) - 4982) * 7)
+            ar_guldmanad = omg_datum.month in (9, 10, 11, 12)
+        except Exception:
+            ar_guldmanad = True
+
+        ska_spelas = (snitt_ev_p >= 1.15) or (ar_guldmanad and snitt_ev_p >= 1.00)
+
+        if vald_nr is not None:
+            st.subheader(f"📊 Historiskt Utfall – Omgång {omgang_p}")
+        else:
             st.subheader(f"📈 Prognos & Spelvärde – Omgång {omgang_p}")
             if ska_spelas:
-                st.success(f"🟢 **GRÖNT LJUS – SPELVÄRT!** (Spelvärde {snitt_ev_p:.2f}x | Beräknad 13-rättsutdelning: ca {uppskattad_utd:,.0f} kr)".replace(",", " "))
+                st.success(f"🟢 **GRÖNT LJUS – SPELVÄRT!** (Spelvärde {snitt_ev_p:.2f}x | Beräknad 13r-utd.: ca {uppskattad_utd:,.0f} kr)".replace(",", " "))
             else:
-                st.error(f"🔴 **VILA – STÅ ÖVER DENNA OMGÅNG** (Lågt spelvärde {snitt_ev_p:.2f}x eller svag säsongsmånad | Beräknad 13r-utd.: ca {uppskattad_utd:,.0f} kr)".replace(",", " "))
+                st.error(f"🔴 **VILA – STÅ ÖVER DENNA OMGÅNG** (Spelvärde {snitt_ev_p:.2f}x | Beräknad 13r-utd.: ca {uppskattad_utd:,.0f} kr)".replace(",", " "))
 
-            p1_c, p2_c, p3_c = st.columns(3)
-            p1_c.metric("Spelvärde (EV)", f"{snitt_ev_p:.2f}x", "Grönt ljus" if ska_spelas else "Vila")
-            p2_c.metric("Vinstchans 13 rätt", f"{chans_13:.2f}%")
-            p3_c.metric("Beräknad 13r-utd.", f"{uppskattad_utd:,.0f} kr".replace(",", " "))
+        pot_p = np.zeros(n_p, dtype=int)
+        oppna_p = 0
+        for i, t in enumerate(tecken_p):
+            if t is None:
+                pot_p += 1
+                oppna_p += 1
+            else:
+                pot_p += (valda_str_p[:, i] == t)
 
-            pot_p = np.zeros(n_p, dtype=int)
-            oppna_p = 0
-            for i, t in enumerate(tecken_p):
-                if t is None:
-                    pot_p += 1
-                    oppna_p += 1
-                else:
-                    pot_p += (valda_str_p[:, i] == t)
+        r13, r12, r11, r10 = int(np.sum(pot_p == 13)), int(np.sum(pot_p == 12)), int(np.sum(pot_p == 11)), int(np.sum(pot_p == 10))
 
-            r13, r12, r11, r10 = int(np.sum(pot_p == 13)), int(np.sum(pot_p == 12)), int(np.sum(pot_p == 11)), int(np.sum(pot_p == 10))
-            st.subheader(f"📊 {'Kvarvarande rätt just nu' if oppna_p > 0 else 'Slutresultat'}")
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("13 rätt", f"{r13:,} st".replace(",", " "))
-            c2.metric("12 rätt", f"{r12:,} st".replace(",", " "))
-            c3.metric("11 rätt", f"{r11:,} st".replace(",", " "))
-            c4.metric("10 rätt", f"{r10:,} st".replace(",", " "))
+        if oppna_p == 0 and any(utd_p.values()):
+            vinst_p = (r13 * utd_p[13]) + (r12 * utd_p[12]) + (r11 * utd_p[11]) + (r10 * utd_p[10])
+            netto_p = vinst_p - n_p
+            if netto_p > 0:
+                st.success(f"🟢 **UTFALL: VINST** | **Spelat för:** {n_p:,} kr | **Vinst:** {vinst_p:,.0f} kr | **Netto:** {netto_p:+,.0f} kr".replace(",", " "))
+            else:
+                st.error(f"🔴 **UTFALL: FÖRLUST** | **Spelat för:** {n_p:,} kr | **Vinst:** {vinst_p:,.0f} kr | **Netto:** {netto_p:+,.0f} kr".replace(",", " "))
+        else:
+            st.info(f"⏳ **PÅGÅENDE / EJ STARTAD** | **Spelat för:** {n_p:,} kr | **Vinstchans 13r:** {chans_13:.2f}%".replace(",", " "))
 
-            if oppna_p == 0 and any(utd_p.values()):
-                vinst_p = (r13 * utd_p[13]) + (r12 * utd_p[12]) + (r11 * utd_p[11]) + (r10 * utd_p[10])
-                netto_p = vinst_p - n_p
-                st.metric("Simulerad vinst / Netto", f"{vinst_p:,.0f} kr".replace(",", " "), f"{netto_p:+,.0f} kr".replace(",", " "))
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("13 rätt", f"{r13:,} st".replace(",", " "))
+        c2.metric("12 rätt", f"{r12:,} st".replace(",", " "))
+        c3.metric("11 rätt", f"{r11:,} st".replace(",", " "))
+        c4.metric("10 rätt", f"{r10:,} st".replace(",", " "))
 
-            tabell_p = []
-            for idx, m in enumerate(matcher_p):
-                v1 = round(np.sum(valda_p[:, idx] == 0) / n_p * 100, 0) if n_p else 0
-                vx = round(np.sum(valda_p[:, idx] == 1) / n_p * 100, 0) if n_p else 0
-                v2 = round(np.sum(valda_p[:, idx] == 2) / n_p * 100, 0) if n_p else 0
-                tabell_p.append({
-                    "Match": m["Match"], "Lag": m["Lag"],
-                    "Svenska Folket": f"{m['1 (%)']:.0f}-{m['X (%)']:.0f}-{m['2 (%)']:.0f}%",
-                    "Systemfördelning": f"{v1:.0f}-{vx:.0f}-{v2:.0f}%",
-                    "Resultat": tecken_p[idx] if tecken_p[idx] else "⏳ Kvar"
-                })
-            st.dataframe(pd.DataFrame(tabell_p), use_container_width=True, hide_index=True)
+        tabell_p = []
+        for idx, m in enumerate(matcher_p):
+            v1 = round(np.sum(valda_p[:, idx] == 0) / n_p * 100, 0) if n_p else 0
+            vx = round(np.sum(valda_p[:, idx] == 1) / n_p * 100, 0) if n_p else 0
+            v2 = round(np.sum(valda_p[:, idx] == 2) / n_p * 100, 0) if n_p else 0
+            tabell_p.append({
+                "Match": m["Match"], "Lag": m["Lag"],
+                "Svenska Folket": f"{m['1 (%)']:.0f}-{m['X (%)']:.0f}-{m['2 (%)']:.0f}%",
+                "Systemfördelning": f"{v1:.0f}-{vx:.0f}-{v2:.0f}%",
+                "Resultat": tecken_p[idx] if tecken_p[idx] else "⏳ Kvar"
+            })
+        st.dataframe(pd.DataFrame(tabell_p), use_container_width=True, hide_index=True)
 
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel & Publicering)")
