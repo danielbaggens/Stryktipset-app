@@ -120,7 +120,6 @@ def ladda_modell_och_grundmatris():
             s_low, s_high = np.percentile(ssum_100k, [2.5, 97.5])
             lp_low, lp_high = np.percentile(logp_100k, [8.0, 82.0])
 
-    # Generera enbart godkända rader direkt (sparar >80% RAM-minne på servern)
     godkanda_list = [
         r for r in itertools.product((0, 1, 2), repeat=13)
         if lut_1x2[r.count(0), r.count(1), r.count(2)]
@@ -202,40 +201,57 @@ def bygg_manadstabell_html(budget, filtrerade_omg_lista):
         1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
         7: "Juli", 8: "Augusti", 9: "September", 10: "Oktober", 11: "November", 12: "December"
     }
+    test_nivaer = [100, 250, 500, 1000, 1500, 2200, 3000, 5000, 7500, 10000, 15000, 20000]
+    if int(budget) not in test_nivaer:
+        test_nivaer = sorted(test_nivaer + [int(budget)])
+    max_b = max(test_nivaer)
+
     per_manad = {m: [] for m in range(1, 13)}
+    opt_kost_manad = {m: {b: 0.0 for b in test_nivaer} for m in range(1, 13)}
+    opt_vinst_manad = {m: {b: 0.0 for b in test_nivaer} for m in range(1, 13)}
     tot_kost = tot_vinst = 0.0
 
     for post in filtrerade_omg_lista:
         streck_m = np.column_stack((post["s1"], post["sx"], post["s2"]))
-        valda, _ = kor_super_reducering_app(streck_m, int(budget))
-        kost = len(valda)
-        if kost > 0:
-            ratt_arr = np.array([karta[t] for t in post["rad"]], dtype=np.uint8)
-            ratt = np.sum(valda == ratt_arr, axis=1)
-            r13, r12, r11, r10 = int(np.sum(ratt == 13)), int(np.sum(ratt == 12)), int(np.sum(ratt == 11)), int(np.sum(ratt == 10))
-            vinst = (r13 * post["u13"]) + (r12 * post["u12"]) + (r11 * post["u11"]) + (r10 * post["u10"])
-        else:
-            vinst = 0.0
-        netto = vinst - kost
-        tot_kost += kost
-        tot_vinst += vinst
-        per_manad[post["manad"]].append({
-            "omg": post["omg"], "netto": netto
-        })
+        valda_max, _ = kor_super_reducering_app(streck_m, max_b)
+        ratt_arr = np.array([karta[t] for t in post["rad"]], dtype=np.uint8)
+        ratt_all = np.sum(valda_max == ratt_arr, axis=1) if len(valda_max) > 0 else np.array([], dtype=int)
+        m_nr = post["manad"]
+
+        for b in test_nivaer:
+            r_sub = ratt_all[:min(b, len(ratt_all))]
+            kost_b = len(r_sub)
+            if kost_b > 0:
+                v_b = (
+                    int(np.sum(r_sub == 13)) * post["u13"]
+                    + int(np.sum(r_sub == 12)) * post["u12"]
+                    + int(np.sum(r_sub == 11)) * post["u11"]
+                    + int(np.sum(r_sub == 10)) * post["u10"]
+                )
+            else:
+                v_b = 0.0
+            opt_kost_manad[m_nr][b] += kost_b
+            opt_vinst_manad[m_nr][b] += v_b
+            if b == int(budget):
+                netto = v_b - kost_b
+                tot_kost += kost_b
+                tot_vinst += v_b
+                per_manad[m_nr].append({"omg": post["omg"], "netto": netto})
 
     max_kol = max((len(v) for v in per_manad.values()), default=0)
     html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
     html += '<thead><tr style="background-color:#262730; color:white;">'
     html += '<th style="padding:8px; text-align:left; border:1px solid #444;">Månad</th>'
-    html += '<th style="padding:8px; border:1px solid #444;">ROI (%)</th>'
+    html += f'<th style="padding:8px; border:1px solid #444;">ROI ({int(budget):,} kr)</th>'.replace(",", " ")
+    html += '<th style="padding:8px; border:1px solid #444;">Optimal insats (Max 20k) &amp; Max ROI</th>'
     for c_i in range(max_kol):
         html += f'<th style="padding:8px; border:1px solid #444;">Omg {c_i + 1}</th>'
     html += '</tr></thead><tbody>'
 
     for m in range(1, 13):
         poster = per_manad[m]
-        mk = sum(int(budget) for _ in poster)
-        mv = sum((x["netto"] + int(budget)) for x in poster)
+        mk = opt_kost_manad[m][int(budget)]
+        mv = opt_vinst_manad[m][int(budget)]
         roi_val = (mv / mk * 100.0) if mk > 0 else 0.0
         if mk == 0:
             roi_style = "background-color:#f0f2f6; color:#333;"
@@ -247,8 +263,32 @@ def bygg_manadstabell_html(budget, filtrerade_omg_lista):
             roi_style = "background-color:#f8d7da; color:#721c24; font-weight:bold;"
             roi_txt = f"{roi_val:.1f}%"
 
+        # Hitta optimalt belopp upp till 20 000 kr som maximerar ROI för denna månad
+        basta_b = 100
+        basta_roi = -1.0
+        basta_tot_k = 0.0
+        basta_tot_v = 0.0
+        for b in test_nivaer:
+            kb = opt_kost_manad[m][b]
+            vb = opt_vinst_manad[m][b]
+            rb = (vb / kb * 100.0) if kb > 0 else 0.0
+            if rb > basta_roi:
+                basta_roi = rb
+                basta_b = b
+                basta_tot_k = kb
+                basta_tot_v = vb
+
+        if basta_tot_k == 0:
+            opt_style = "background-color:#f0f2f6; color:#333;"
+            opt_txt = "-"
+        else:
+            opt_netto = basta_tot_v - basta_tot_k
+            opt_style = "background-color:#d4edda; color:#155724; font-weight:bold;" if basta_roi >= 100.0 else "background-color:#f8d7da; color:#721c24;"
+            opt_txt = f"{basta_b:,} kr/omg -> ROI {basta_roi:.1f}%<br>Tot: {basta_tot_k:,.0f} kr ({opt_netto:+,.0f} kr)".replace(",", " ")
+
         html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
         html += f'<td style="padding:7px; border:1px solid #ddd; {roi_style}">{roi_txt}</td>'
+        html += f'<td style="padding:7px; border:1px solid #ddd; white-space:nowrap; {opt_style}">{opt_txt}</td>'
 
         for c_i in range(max_kol):
             if c_i < len(poster):
@@ -417,7 +457,7 @@ with flik_live:
 
 with flik_prov:
     st.title("🎮 Torrkör & Historiskt Utfall (Utan fil)")
-    st.info("Välj fiktivt spelbelopp i kr så räknas månadsvis ROI och samtliga omgångar (grön = vinst, röd = förlust) om direkt i tabellen nedan.")
+    st.info("Välj fiktivt spelbelopp i kr så räknas månadsvis ROI, optimalt spelbelopp (max 20 000 kr) och samtliga omgångar (grön = vinst, röd = förlust) om direkt i tabellen.")
 
     _, _, _, _, _, _, _, _, _, historik_lista = ladda_modell_och_grundmatris()
     historik_nyast_forst = list(reversed(historik_lista))
@@ -451,7 +491,7 @@ with flik_prov:
     else:
         urval_hist = historik_nyast_forst
 
-    with st.spinner("Beräknar månadsvis ROI och omgångsutfall för valt belopp..."):
+    with st.spinner("Beräknar månadsvis ROI, optimal insats (max 20k) och omgångsutfall..."):
         tabell_html, tot_k_tab, tot_v_tab = bygg_manadstabell_html(int(prov_budget), urval_hist)
 
     tot_netto_tab = tot_v_tab - tot_k_tab
@@ -462,7 +502,7 @@ with flik_prov:
     else:
         st.error("🔴 " + sum_txt)
 
-    st.subheader(f"📅 Månadsvis ROI & Utfall per omgång vid {prov_budget:,} kr/vecka".replace(",", " "))
+    st.subheader(f"📅 Månadsvis ROI, Optimal insats (max 20 000 kr) & Utfall per omgång vid {prov_budget:,} kr/vecka".replace(",", " "))
     st.markdown(tabell_html, unsafe_allow_html=True)
     st.divider()
     vald_nr = None
