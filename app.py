@@ -456,8 +456,9 @@ with flik_prov:
                 netto_txt = f"{item['netto']:+,.0f} kr".replace(",", " ")
                 etikett = f"{ikon} {item['omg']}\n{netto_txt}"
                 with cols[col_idx]:
-                    if st.button(etikett, key=f"grid_{item['omg']}_{prov_budget}_{valt_block_idx}", use_container_width=True):
+                    if st.button(etikett, key=f"grid_pos_{rad_start + col_idx}", use_container_width=True):
                         st.session_state["vald_prov_omg"] = item["omg"]
+
 
     st.divider()
     vald_nr = st.session_state["vald_prov_omg"]
