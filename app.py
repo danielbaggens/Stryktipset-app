@@ -5,7 +5,6 @@ import math
 import os
 import numpy as np
 import openpyxl
-import pandas as pd
 import requests
 import streamlit as st
 
@@ -197,7 +196,7 @@ def kor_super_reducering_app(streck_m, max_budget):
 
     return sorterade[valda_idx], snitt_ev
 
-def berakna_manadstabell(budget, filtrerade_omg_lista):
+def bygg_manadstabell_html(budget, filtrerade_omg_lista):
     karta = {"1": 0, "X": 1, "2": 2}
     manad_namn = {
         1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
@@ -221,32 +220,49 @@ def berakna_manadstabell(budget, filtrerade_omg_lista):
         tot_kost += kost
         tot_vinst += vinst
         per_manad[post["manad"]].append({
-            "omg": post["omg"], "kost": kost, "vinst": vinst, "netto": netto
+            "omg": post["omg"], "netto": netto
         })
 
     max_kol = max((len(v) for v in per_manad.values()), default=0)
-    rader_tabell = []
+    html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
+    html += '<thead><tr style="background-color:#262730; color:white;">'
+    html += '<th style="padding:8px; text-align:left; border:1px solid #444;">Månad</th>'
+    html += '<th style="padding:8px; border:1px solid #444;">ROI (%)</th>'
+    for c_i in range(max_kol):
+        html += f'<th style="padding:8px; border:1px solid #444;">Omg {c_i + 1}</th>'
+    html += '</tr></thead><tbody>'
+
     for m in range(1, 13):
         poster = per_manad[m]
-        mk = sum(x["kost"] for x in poster)
-        mv = sum(x["vinst"] for x in poster)
+        mk = sum(int(budget) for _ in poster)
+        mv = sum((x["netto"] + int(budget)) for x in poster)
         roi_val = (mv / mk * 100.0) if mk > 0 else 0.0
-        roi_ikon = "🟢" if roi_val >= 100.0 else "🔴"
-        rad_dict = {
-            "Månad": manad_namn[m],
-            "ROI": f"{roi_ikon} {roi_val:.1f}%" if mk > 0 else "-"
-        }
+        if mk == 0:
+            roi_style = "background-color:#f0f2f6; color:#333;"
+            roi_txt = "-"
+        elif roi_val >= 100.0:
+            roi_style = "background-color:#d4edda; color:#155724; font-weight:bold;"
+            roi_txt = f"{roi_val:.1f}%"
+        else:
+            roi_style = "background-color:#f8d7da; color:#721c24; font-weight:bold;"
+            roi_txt = f"{roi_val:.1f}%"
+
+        html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
+        html += f'<td style="padding:7px; border:1px solid #ddd; {roi_style}">{roi_txt}</td>'
+
         for c_i in range(max_kol):
-            kol_namn = f"Omg {c_i + 1}"
             if c_i < len(poster):
                 p = poster[c_i]
-                ikon = "🟢" if p["netto"] > 0 else "🔴"
-                rad_dict[kol_namn] = f"{ikon} #{p['omg']} ({p['netto']:+,.0f} kr)".replace(",", " ")
+                ar_vinst = p["netto"] > 0
+                c_style = "background-color:#d4edda; color:#155724; font-weight:bold;" if ar_vinst else "background-color:#f8d7da; color:#721c24;"
+                cell_txt = f"#{p['omg']}<br>{p['netto']:+,.0f} kr".replace(",", " ")
+                html += f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {c_style}">{cell_txt}</td>'
             else:
-                rad_dict[kol_namn] = ""
-        rader_tabell.append(rad_dict)
+                html += '<td style="padding:6px; border:1px solid #ddd;"></td>'
+        html += '</tr>'
 
-    return pd.DataFrame(rader_tabell), tot_kost, tot_vinst
+    html += '</tbody></table></div>'
+    return html, tot_kost, tot_vinst
 def hamta_kupong_och_resultat(omgang_nr=None):
     url = API_BAS if omgang_nr is None else f"{API_BAS}/{omgang_nr}"
     resp = requests.get(url, headers=HEADERS, timeout=10)
@@ -397,12 +413,11 @@ with flik_live:
             st.success(f"💰 **Total vinst:** {total_vinst:,.0f} kr".replace(",", " "))
 
         st.divider()
-        visnings_tabell = [{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)]
-        st.dataframe(pd.DataFrame(visnings_tabell), hide_index=True)
+        st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
 
 with flik_prov:
     st.title("🎮 Torrkör & Historiskt Utfall (Utan fil)")
-    st.info("Välj fiktivt spelbelopp i kr så räknas månadsvis ROI och samtliga omgångar (🟢 = vinst, 🔴 = förlust) om direkt i tabellen nedan.")
+    st.info("Välj fiktivt spelbelopp i kr så räknas månadsvis ROI och samtliga omgångar (grön = vinst, röd = förlust) om direkt i tabellen nedan.")
 
     _, _, _, _, _, _, _, _, _, historik_lista = ladda_modell_och_grundmatris()
     historik_nyast_forst = list(reversed(historik_lista))
@@ -437,7 +452,7 @@ with flik_prov:
         urval_hist = historik_nyast_forst
 
     with st.spinner("Beräknar månadsvis ROI och omgångsutfall för valt belopp..."):
-        df_manad_tabell, tot_k_tab, tot_v_tab = berakna_manadstabell(int(prov_budget), urval_hist)
+        tabell_html, tot_k_tab, tot_v_tab = bygg_manadstabell_html(int(prov_budget), urval_hist)
 
     tot_netto_tab = tot_v_tab - tot_k_tab
     tot_roi_tab = (tot_v_tab / tot_k_tab * 100.0) if tot_k_tab > 0 else 0.0
@@ -448,7 +463,7 @@ with flik_prov:
         st.error("🔴 " + sum_txt)
 
     st.subheader(f"📅 Månadsvis ROI & Utfall per omgång vid {prov_budget:,} kr/vecka".replace(",", " "))
-    st.dataframe(df_manad_tabell, hide_index=True, height=460)
+    st.markdown(tabell_html, unsafe_allow_html=True)
     st.divider()
     vald_nr = None
     if vald_detalj_str != "Veckans aktuella kupong (Live & Prognos)":
@@ -521,7 +536,7 @@ with flik_prov:
                 "Systemfördelning": f"{v1:.0f}-{vx:.0f}-{v2:.0f}%",
                 "Resultat": tecken_p[idx] if tecken_p[idx] else "⏳ Kvar"
             })
-        st.dataframe(pd.DataFrame(tabell_p), hide_index=True)
+        st.table(tabell_p)
 
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel & Publicering)")
