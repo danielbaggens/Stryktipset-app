@@ -1,14 +1,14 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 import itertools
 import json
 import math
 import os
+import time
+from zoneinfo import ZoneInfo
 import numpy as np
 import openpyxl
 import requests
 import streamlit as st
-
-
 
 st.set_page_config(
     page_title="Andelstravet – Bolagsspel",
@@ -16,8 +16,7 @@ st.set_page_config(
     layout="wide",
 )
 
-
-
+SV_TZ = ZoneInfo("Europe/Stockholm")
 ADMIN_LOSENORD = "SifferboStryktipset"
 LAG_NAMN = "Andelstravet"
 LAG_LANK = "https://svenskaspel.se"
@@ -80,13 +79,13 @@ SPEL_KONFIG = {
         )
     }
 }
-
 @st.cache_data
 def ladda_cache():
     if os.path.exists(CACHE_FIL):
         with open(CACHE_FIL, "r", encoding="utf-8") as f:
             return json.load(f)
     return {}
+
 @st.cache_data
 def ladda_modell_och_grundmatris(spel_namn):
     cfg = SPEL_KONFIG[spel_namn]
@@ -253,7 +252,19 @@ def kor_super_reducering_app(spel_namn, streck_m, max_budget):
                 if len(valda_idx) >= max_budget:
                     break
     return sorterade[valda_idx], snitt_ev
-def hamta_kupong_och_resultat(spel_namn, omgang_nr=None):
+
+def tolka_spelstopp(close_time_str):
+    if not close_time_str:
+        return None
+    try:
+        dt = datetime.fromisoformat(close_time_str.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=SV_TZ)
+        return dt.astimezone(SV_TZ)
+    except Exception:
+        return None
+
+def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=False):
     cfg = SPEL_KONFIG[spel_namn]
     antal_m = cfg["matcher"]
     api_bas = cfg["api"]
@@ -265,6 +276,7 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None):
     data = resp.json()
     draw = data["draws"][0] if "draws" in data else data["draw"]
     omgang = draw.get("drawNumber", omgang_nr or "Okänd")
+    spelstopp_dt = tolka_spelstopp(draw.get("closeTime") or draw.get("regCloseTime"))
 
     utdelning = {13: 0.0, 12: 0.0, 11: 0.0, 10: 0.0, 8: 0.0}
     facit_events = {}
@@ -322,8 +334,9 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None):
             "1 (%)": p1, "X (%)": px, "2 (%)": p2
         })
 
+    if returnera_spelstopp:
+        return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning, spelstopp_dt
     return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning
-
 def spara_system_rader(spel_namn, omgang, rader_lista, mult=1):
     fil = SPEL_KONFIG[spel_namn]["sparad_json"]
     with open(fil, "w", encoding="utf-8") as f:
@@ -336,6 +349,7 @@ def las_system_rader(spel_namn):
     with open(fil, "r", encoding="utf-8") as f:
         data = json.load(f)
         return data.get("omgang"), data.get("rader", []), int(data.get("mult", 1))
+
 def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     budget_map = {"Stryktipset": b_stryk, "Europatipset": b_europa, "Topptipset": b_topp}
     kort_namn = {"Stryktipset": "Stryk", "Europatipset": "Europa", "Topptipset": "Topp"}
@@ -413,7 +427,6 @@ def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     )
 
     return html, datum_dict, nedladdning_html
-
 def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
     st.subheader(f"🎮 {spel_namn} – Återbetalning, Prognos & Månadstabell")
@@ -502,6 +515,27 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         m_html += '</tr>'
     m_html += '</tbody></table></div>'
     st.markdown(m_html, unsafe_allow_html=True)
+
+def berakna_bevakningsintervall(nu_dt, spelstopp_dt):
+    if spelstopp_dt is None:
+        if nu_dt.hour < 14:
+            nasta_14 = nu_dt.replace(hour=14, minute=0, second=0, microsecond=0)
+            sek = max(30, int((nasta_14 - nu_dt).total_seconds()))
+            return sek, "Väntar till kl. 14:00"
+        return 15 * 60, "Var 15:e minut (från 14:00)"
+
+    kvar_sek = (spelstopp_dt - nu_dt).total_seconds()
+    if kvar_sek <= 0:
+        return None, "Spelstopp har passerat"
+
+    start_14 = spelstopp_dt.replace(hour=14, minute=0, second=0, microsecond=0)
+    if nu_dt < start_14:
+        sek_till_14 = int((start_14 - nu_dt).total_seconds())
+        return max(15, sek_till_14), f"Startar automatiskt kl. 14:00 (om {sek_till_14 // 60} min)"
+
+    if kvar_sek <= 30 * 60:
+        return 5 * 60, "Slutspurt (< 30 min kvar) – uppdaterar var 5:e minut"
+    return 15 * 60, "Aktiv bevakning (14:00 till 30 min före stopp) – var 15:e minut"
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
 st.link_button(
     f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans (Köp andel / Stående andel)",
@@ -749,7 +783,7 @@ with flik_admin:
         st.info(f"💰 **Total systeminsats:** **{unika_rader_antal:,} unika rader × {multiplikator} kopior = {tot_insats_adm:,} kr**".replace(",", " "))
 
         with st.spinner(f"Analyserar veckans {admin_spel}-kupong & spelvärde..."):
-            omgang_nu, _, streck_nu, _, _ = hamta_kupong_och_resultat(admin_spel, None)
+            omgang_nu, _, streck_nu, _, _, spelstopp_dt = hamta_kupong_och_resultat(admin_spel, None, returnera_spelstopp=True)
             valda_unika, snitt_ev_nu = kor_super_reducering_app(admin_spel, streck_nu, int(unika_rader_antal))
             rad_streck_nu = streck_nu[np.arange(antal_m_adm), valda_unika]
             sann_nu = np.prod(rad_streck_nu / 100.0, axis=1)
@@ -788,6 +822,65 @@ with flik_admin:
                     filnamn = f"{cfg_adm['txt_prefix']}_system.txt" if antal_filer == 1 else f"{cfg_adm['txt_prefix']}_del{del_nr + 1}.txt"
                     fil_innehall = f"{cfg_adm['txt_header']}\n" + "\n".join("E," + ",".join(r) for r in del_rader)
                     st.download_button(f"📥 Ladda ner {filnamn} ({len(del_rader):,} rader)".replace(",", " "), fil_innehall, filnamn, "text/plain", key=f"dl_skarp_{admin_spel}_{del_nr}")
+
+        st.divider()
+        st.subheader(f"⏱️ Automatisk spelvärdesbevakning inför spelstopp ({admin_spel} Omgång {omgang_nu})")
+
+        nu_sv = datetime.now(SV_TZ)
+        if spelstopp_dt:
+            kvar_min = int((spelstopp_dt - nu_sv).total_seconds() // 60)
+            stopp_txt = f"**{spelstopp_dt.strftime('%Y-%m-%d kl. %H:%M')}** ({max(0, kvar_min)} min kvar)"
+        else:
+            stopp_txt = "**Okänt (hittade ingen sluttid i API:et)**"
+
+        intervall_sek, fas_beskrivning = berakna_bevakningsintervall(nu_sv, spelstopp_dt)
+        st.markdown(
+            f"* **Spelstopp:** {stopp_txt}\n"
+            f"* **Aktuell bevakningsfas:** {fas_beskrivning}\n"
+            f"* **Schema:** Var **15:e min** från kl. **14:00** fram till 30 min före spelstopp, därefter var **5:e min** sista halvtimmen."
+        )
+
+        logg_nyckel = f"ev_logg_{admin_spel}_{omgang_nu}"
+        if logg_nyckel not in st.session_state:
+            st.session_state[logg_nyckel] = []
+
+        col_b1, col_b2 = st.columns(2)
+        with col_b1:
+            auto_bevakning = st.toggle(
+                "📡 Aktivera automatisk hämtning enligt schema (håll denna flik öppen)",
+                value=False,
+                key=f"auto_bev_{admin_spel}"
+            )
+        with col_b2:
+            if st.button("🗑️ Rensa bevakningslogg", key=f"clr_bev_{admin_spel}"):
+                st.session_state[logg_nyckel] = []
+                st.rerun()
+
+        status_etikett = "🟢 GRÖNT LJUS (SPELA)" if ska_spelas_nu else "🔴 RÖTT LJUS (VILA)"
+        kvar_str = f"{max(0, int((spelstopp_dt - nu_sv).total_seconds() // 60))} min" if spelstopp_dt else "-"
+        ny_rad_logg = {
+            "Klockslag": nu_sv.strftime("%H:%M:%S"),
+            "Kvar till stopp": kvar_str,
+            "Spelvärde (EV)": f"{snitt_ev_nu:.2f}x",
+            "Beräknad utd.": f"{utd_nu:,.0f} kr".replace(",", " "),
+            "Status": status_etikett,
+            "Intervall": "5 min" if (intervall_sek == 300) else ("15 min" if intervall_sek == 900 else "Väntar på 14:00")
+        }
+
+        if not st.session_state[logg_nyckel] or st.session_state[logg_nyckel][0]["Klockslag"][:5] != ny_rad_logg["Klockslag"][:5]:
+            st.session_state[logg_nyckel].insert(0, ny_rad_logg)
+
+        if st.session_state[logg_nyckel]:
+            st.table(st.session_state[logg_nyckel])
+
+        if auto_bevakning and intervall_sek is not None:
+            nasta_tid = nu_sv + timedelta(seconds=intervall_sek)
+            st.info(f"⏳ **Automatisk bevakning aktiv:** Nästa hämtning sker automatiskt kl. **{nasta_tid.strftime('%H:%M:%S')}** (om {intervall_sek // 60} min {intervall_sek % 60} sek). Låt webbläsarfliken vara öppen.")
+            time.sleep(intervall_sek)
+            st.rerun()
+        elif auto_bevakning and intervall_sek is None:
+            st.warning("⏹️ Spelstopp har passerat – automatisk bevakning är avslutad.")
+
         st.divider()
         if st.button(f"🗑️ Rensa publicerat {admin_spel}-spel från Live-rättningen"):
             fil_sp = cfg_adm["sparad_json"]
