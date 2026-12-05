@@ -405,6 +405,95 @@ def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     )
 
     return html, datum_dict, nedladdning_html
+
+def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
+    cfg_sp = SPEL_KONFIG[spel_namn]
+    st.subheader(f"🎮 {spel_namn} – Återbetalning, Prognos & Månadstabell")
+    with st.expander(f"📋 FAKTARUTA: Så har {spel_namn} presterat historiskt", expanded=True):
+        st.markdown(cfg_sp["faktaruta"])
+
+    spel_cache = cache_data.get(spel_namn, {})
+    tillgangliga_nivaer = spel_cache.get("nivaer", [100, 250, 500, 1000, 2200, 5000])
+    poster_lista = spel_cache.get("poster", [])
+
+    col_b, col_p = st.columns(2)
+    with col_b:
+        def_idx = tillgangliga_nivaer.index(cfg_sp["default_budget"]) if cfg_sp["default_budget"] in tillgangliga_nivaer else 0
+        prov_budget = st.selectbox("Välj spelbelopp per omgång (kr):", tillgangliga_nivaer, index=def_idx, key=f"sel_b_{spel_namn}")
+    with col_p:
+        ant_omg_val = st.selectbox("Antal historiska omgångar:", ["Alla (Hela historiken)", 52, 104, 260, 520], index=0, key=f"sel_p_{spel_namn}")
+
+    urval_p = poster_lista if ant_omg_val == "Alla (Hela historiken)" else poster_lista[:int(ant_omg_val)]
+    manad_namn = {
+        1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
+        7: "Juli", 8: "Augusti", 9: "September", 10: "Oktober", 11: "November", 12: "December"
+    }
+    per_m = {m: [] for m in range(1, 13)}
+    tot_k = tot_v = 0.0
+    for p in urval_p:
+        v = float(p["vinster"].get(str(prov_budget), 0.0))
+        net = v - prov_budget
+        tot_k += prov_budget
+        tot_v += v
+        per_m[p["manad"]].append({"omg": p["omg"], "netto": net})
+
+    tot_net = tot_v - tot_k
+    aterbet = (tot_v / tot_k * 100.0) if tot_k > 0 else 0.0
+    sum_txt = (
+        f"**Summering ({spel_namn} – {len(urval_p)} omg à {prov_budget:,} kr / {prov_budget/ant_andelar:,.0f} kr per andel):** "
+        f"Spelat för **{tot_k:,.0f} kr** | Vinst: **{tot_v:,.0f} kr** | Netto: **{tot_net:+,.0f} kr** | "
+        f"**Återbetalning: {aterbet:.1f}% ({aterbet:.0f} kr tillbaka per satsad 100-lapp)**"
+    ).replace(",", " ")
+    if tot_net > 0:
+        st.success("🟢 " + sum_txt)
+    else:
+        st.error("🔴 " + sum_txt)
+
+    max_k = max((len(v) for v in per_m.values()), default=0)
+    m_html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
+    m_html += '<thead><tr style="background-color:#262730; color:white;"><th style="padding:8px; text-align:left; border:1px solid #444;">Månad</th>'
+    m_html += '<th style="padding:8px; border:1px solid #444;">Återbetalning (kr per 100-lapp)</th>'
+    m_html += '<th style="padding:8px; border:1px solid #444;">Bästa insatsnivå i månaden</th>'
+    for ci in range(max_k):
+        m_html += f'<th style="padding:8px; border:1px solid #444;">Omg {ci+1}</th>'
+    m_html += '</tr></thead><tbody>'
+
+    for m in range(1, 13):
+        plist = per_m[m]
+        mk = len(plist) * prov_budget
+        mv = sum(x["netto"] + prov_budget for x in plist)
+        r_pct = (mv / mk * 100.0) if mk > 0 else 0.0
+        r_st = "background-color:#d4edda; color:#155724; font-weight:bold;" if r_pct >= 100.0 else ("background-color:#f8d7da; color:#721c24;" if mk > 0 else "background-color:#f0f2f6; color:#333;")
+        r_tx = f"{r_pct:.1f}% ({r_pct:.0f} kr)" if mk > 0 else "-"
+
+        basta_niv = tillgangliga_nivaer[0]
+        basta_pct = -1.0
+        basta_tot_k = 0
+        for niv in tillgangliga_nivaer:
+            m_poster_niv = [x for x in urval_p if x["manad"] == m]
+            kn = len(m_poster_niv) * niv
+            vn = sum(float(x["vinster"].get(str(niv), 0.0)) for x in m_poster_niv)
+            pn = (vn / kn * 100.0) if kn > 0 else 0.0
+            if pn > basta_pct:
+                basta_pct = pn
+                basta_niv = niv
+                basta_tot_k = kn
+        opt_st = "background-color:#d4edda; color:#155724; font-weight:bold;" if basta_pct >= 100.0 else ("background-color:#f8d7da; color:#721c24;" if basta_tot_k > 0 else "background-color:#f0f2f6; color:#333;")
+        opt_tx = f"{basta_niv:,} kr/omg -> {basta_pct:.0f} kr/100-lapp<br>(Tot insats: {basta_tot_k:,} kr)".replace(",", " ") if basta_tot_k > 0 else "-"
+
+        m_html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
+        m_html += f'<td style="padding:7px; border:1px solid #ddd; {r_st}">{r_tx}</td>'
+        m_html += f'<td style="padding:7px; border:1px solid #ddd; white-space:nowrap; {opt_st}">{opt_tx}</td>'
+        for ci in range(max_k):
+            if ci < len(plist):
+                it = plist[ci]
+                cst = "background-color:#d4edda; color:#155724; font-weight:bold;" if it["netto"] > 0 else "background-color:#f8d7da; color:#721c24;"
+                m_html += f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}">#{it["omg"]}<br>{it["netto"]:+,.0f} kr</td>'.replace(",", " ")
+            else:
+                m_html += '<td style="padding:6px; border:1px solid #ddd;"></td>'
+        m_html += '</tr>'
+    m_html += '</tbody></table></div>'
+    st.markdown(m_html, unsafe_allow_html=True)
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
 st.link_button(
     f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans (Köp andel / Stående andel)",
@@ -415,7 +504,7 @@ st.link_button(
 col_sp, col_and = st.columns([2, 1])
 with col_sp:
     vald_produkt = st.radio(
-        "Välj spelform:",
+        "Välj spelform för Live-rättning:",
         ["Stryktipset", "Europatipset", "Topptipset"],
         horizontal=True
     )
@@ -425,12 +514,14 @@ with col_and:
 cfg_nu = SPEL_KONFIG[vald_produkt]
 antal_m_nu = cfg_nu["matcher"]
 
-flik_live, flik_kal, flik_prov, flik_faq, flik_admin = st.tabs([
+flik_live, flik_kal, flik_stryk_tab, flik_europa_tab, flik_topp_tab, flik_faq, flik_admin = st.tabs([
     f"⚽ {vald_produkt} – Live-rättning",
-    "📅 Gemensam Spelkalender (Alla 3 spel)",
-    f"🎮 {vald_produkt} – Återbetalning & Tabell",
+    "📅 Gemensam Spelkalender",
+    "🎮 Stryktipset – Tabell",
+    "🎮 Europatipset – Tabell",
+    "🎮 Topptipset – Tabell",
     "❓ Vanliga frågor (FAQ)",
-    f"🔒 {vald_produkt} – Spelläggare"
+    "🔒 Spelläggare"
 ])
 
 with flik_live:
@@ -566,94 +657,14 @@ with flik_kal:
             else:
                 st.error("🔴 " + rad_msg)
 
-with flik_prov:
-    st.subheader(f"🎮 {vald_produkt} – Återbetalning, Prognos & Månadstabell")
-    with st.expander(f"📋 FAKTARUTA: Så har {vald_produkt} presterat historiskt", expanded=True):
-        st.markdown(cfg_nu["faktaruta"])
+with flik_stryk_tab:
+    visa_aterbetalning_och_tabell("Stryktipset", ladda_cache(), antal_andelar)
 
-    cache_obj = ladda_cache()
-    spel_cache = cache_obj.get(vald_produkt, {})
-    tillgangliga_nivaer = spel_cache.get("nivaer", [100, 250, 500, 1000, 2200, 5000])
-    poster_lista = spel_cache.get("poster", [])
+with flik_europa_tab:
+    visa_aterbetalning_och_tabell("Europatipset", ladda_cache(), antal_andelar)
 
-    col_b, col_p = st.columns(2)
-    with col_b:
-        def_idx = tillgangliga_nivaer.index(cfg_nu["default_budget"]) if cfg_nu["default_budget"] in tillgangliga_nivaer else 0
-        prov_budget = st.selectbox("Välj spelbelopp per omgång (kr):", tillgangliga_nivaer, index=def_idx, key=f"sel_b_{vald_produkt}")
-    with col_p:
-        ant_omg_val = st.selectbox("Antal historiska omgångar:", ["Alla (Hela historiken)", 52, 104, 260, 520], index=0, key=f"sel_p_{vald_produkt}")
-
-    urval_p = poster_lista if ant_omg_val == "Alla (Hela historiken)" else poster_lista[:int(ant_omg_val)]
-    manad_namn = {
-        1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
-        7: "Juli", 8: "Augusti", 9: "September", 10: "Oktober", 11: "November", 12: "December"
-    }
-    per_m = {m: [] for m in range(1, 13)}
-    tot_k = tot_v = 0.0
-    for p in urval_p:
-        v = float(p["vinster"].get(str(prov_budget), 0.0))
-        net = v - prov_budget
-        tot_k += prov_budget
-        tot_v += v
-        per_m[p["manad"]].append({"omg": p["omg"], "netto": net})
-
-    tot_net = tot_v - tot_k
-    aterbet = (tot_v / tot_k * 100.0) if tot_k > 0 else 0.0
-    sum_txt = (
-        f"**Summering ({vald_produkt} – {len(urval_p)} omg à {prov_budget:,} kr / {prov_budget/antal_andelar:,.0f} kr per andel):** "
-        f"Spelat för **{tot_k:,.0f} kr** | Vinst: **{tot_v:,.0f} kr** | Netto: **{tot_net:+,.0f} kr** | "
-        f"**Återbetalning: {aterbet:.1f}% ({aterbet:.0f} kr tillbaka per satsad 100-lapp)**"
-    ).replace(",", " ")
-    if tot_net > 0:
-        st.success("🟢 " + sum_txt)
-    else:
-        st.error("🔴 " + sum_txt)
-
-    max_k = max((len(v) for v in per_m.values()), default=0)
-    m_html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
-    m_html += '<thead><tr style="background-color:#262730; color:white;"><th style="padding:8px; text-align:left; border:1px solid #444;">Månad</th>'
-    m_html += '<th style="padding:8px; border:1px solid #444;">Återbetalning (kr per 100-lapp)</th>'
-    m_html += '<th style="padding:8px; border:1px solid #444;">Bästa insatsnivå i månaden</th>'
-    for ci in range(max_k):
-        m_html += f'<th style="padding:8px; border:1px solid #444;">Omg {ci+1}</th>'
-    m_html += '</tr></thead><tbody>'
-
-    for m in range(1, 13):
-        plist = per_m[m]
-        mk = len(plist) * prov_budget
-        mv = sum(x["netto"] + prov_budget for x in plist)
-        r_pct = (mv / mk * 100.0) if mk > 0 else 0.0
-        r_st = "background-color:#d4edda; color:#155724; font-weight:bold;" if r_pct >= 100.0 else ("background-color:#f8d7da; color:#721c24;" if mk > 0 else "background-color:#f0f2f6; color:#333;")
-        r_tx = f"{r_pct:.1f}% ({r_pct:.0f} kr)" if mk > 0 else "-"
-
-        basta_niv = tillgangliga_nivaer[0]
-        basta_pct = -1.0
-        basta_tot_k = 0
-        for niv in tillgangliga_nivaer:
-            m_poster_niv = [x for x in urval_p if x["manad"] == m]
-            kn = len(m_poster_niv) * niv
-            vn = sum(float(x["vinster"].get(str(niv), 0.0)) for x in m_poster_niv)
-            pn = (vn / kn * 100.0) if kn > 0 else 0.0
-            if pn > basta_pct:
-                basta_pct = pn
-                basta_niv = niv
-                basta_tot_k = kn
-        opt_st = "background-color:#d4edda; color:#155724; font-weight:bold;" if basta_pct >= 100.0 else ("background-color:#f8d7da; color:#721c24;" if basta_tot_k > 0 else "background-color:#f0f2f6; color:#333;")
-        opt_tx = f"{basta_niv:,} kr/omg -> {basta_pct:.0f} kr/100-lapp<br>(Tot insats: {basta_tot_k:,} kr)".replace(",", " ") if basta_tot_k > 0 else "-"
-
-        m_html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
-        m_html += f'<td style="padding:7px; border:1px solid #ddd; {r_st}">{r_tx}</td>'
-        m_html += f'<td style="padding:7px; border:1px solid #ddd; white-space:nowrap; {opt_st}">{opt_tx}</td>'
-        for ci in range(max_k):
-            if ci < len(plist):
-                it = plist[ci]
-                cst = "background-color:#d4edda; color:#155724; font-weight:bold;" if it["netto"] > 0 else "background-color:#f8d7da; color:#721c24;"
-                m_html += f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}">#{it["omg"]}<br>{it["netto"]:+,.0f} kr</td>'.replace(",", " ")
-            else:
-                m_html += '<td style="padding:6px; border:1px solid #ddd;"></td>'
-        m_html += '</tr>'
-    m_html += '</tbody></table></div>'
-    st.markdown(m_html, unsafe_allow_html=True)
+with flik_topp_tab:
+    visa_aterbetalning_och_tabell("Topptipset", ladda_cache(), antal_andelar)
 with flik_faq:
     st.header("❓ Vanliga frågor (FAQ) & Så funkar vårt bolagsspel")
     st.link_button(f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans", LAG_LANK, type="primary")
