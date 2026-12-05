@@ -18,7 +18,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0"}
 MAX_RADER_PER_FIL = 2200
 
 SPEL_KONFIG = {
-       "Stryktipset": {
+    "Stryktipset": {
         "api": "https://api.spela." + "svenskaspel.se/draw/1/stryktipset/draws",
         "fil": "villkor.xlsx",
         "sparad_json": "veckans_stryktipset.json",
@@ -37,7 +37,7 @@ SPEL_KONFIG = {
             "- **Spelregel:** Vi spelar när kupongen får **🟢 GRÖNT LJUS** och vilar när den är överstreckad (**🔴 VILA**)."
         )
     },
-        "Europatipset": {
+    "Europatipset": {
         "api": "https://api.spela." + "svenskaspel.se/draw/1/europatipset/draws",
         "fil": "europatipset_historik.xlsx",
         "sparad_json": "veckans_europatipset.json",
@@ -54,7 +54,7 @@ SPEL_KONFIG = {
             "- **Multiplikator-tricket:** Vill bolaget spela för t.ex. **5 000 kr** lämnar vi in de **100 vassaste värderaderna × 50 kopior** istället för att spä ut med 4 900 svagare rader."
         )
     },
-        "Topptipset": {
+    "Topptipset": {
         "api": "https://api.spela." + "svenskaspel.se/draw/1/topptipsetfamily/draws",
         "fil": "topptipset_historik.xlsx",
         "sparad_json": "veckans_topptipset.json",
@@ -328,7 +328,7 @@ def las_system_rader(spel_namn):
     with open(fil, "r", encoding="utf-8") as f:
         data = json.load(f)
         return data.get("omgang"), data.get("rader", []), int(data.get("mult", 1))
-def bygg_kalender_och_datumdata(cache_data, vald_m_start, b_stryk, b_europa, b_topp):
+def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     budget_map = {"Stryktipset": b_stryk, "Europatipset": b_europa, "Topptipset": b_topp}
     kort_namn = {"Stryktipset": "Stryk", "Europatipset": "Europa", "Topptipset": "Topp"}
     datum_dict = {}
@@ -351,20 +351,20 @@ def bygg_kalender_och_datumdata(cache_data, vald_m_start, b_stryk, b_europa, b_t
     if not alla_datum:
         return "<p>Ingen data i cache.</p>", {}, "<p>Ingen data</p>"
 
-    senaste_d = date.fromisoformat(alla_datum[0])
-    start_ar, start_man = senaste_d.year, senaste_d.month
-    if vald_m_start == "Föregående 12 månader":
-        start_ar -= 1
-
-    manader_lista = []
-    y, m = start_ar, start_man
-    for _ in range(12):
-        manader_lista.append((y, m))
-        m -= 1
-        if m == 0:
-            m = 12
-            y -= 1
-    manader_lista.reverse()
+    if vald_period == "Senaste 12 månaderna":
+        senaste_d = date.fromisoformat(alla_datum[0])
+        manader_lista = []
+        y, m = senaste_d.year, senaste_d.month
+        for _ in range(12):
+            manader_lista.append((y, m))
+            m -= 1
+            if m == 0:
+                m = 12
+                y -= 1
+        manader_lista.reverse()
+    else:
+        valt_ar = int(vald_period)
+        manader_lista = [(valt_ar, m) for m in range(1, 13)]
 
     man_namn = {
         1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "Maj", 6: "Jun",
@@ -399,7 +399,7 @@ def bygg_kalender_och_datumdata(cache_data, vald_m_start, b_stryk, b_europa, b_t
         f'<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{LAG_NAMN} – Färgkodad Spelkalender</title>'
         f'<style>body{{font-family:sans-serif; padding:12px; background:#fff; color:#111;}} h2{{margin-bottom:4px;}} p{{color:#444; font-size:14px;}}</style>'
-        f'</head><body><h2>⚽ {LAG_NAMN} – Spelkalender (Stryktipset, Europatipset & Topptipset)</h2>'
+        f'</head><body><h2>⚽ {LAG_NAMN} – Spelkalender ({vald_period})</h2>'
         f'<p>Insats: Stryktipset {b_stryk} kr | Europatipset {b_europa} kr | Topptipset {b_topp} kr. Grön = minst ett spel med vinst.</p>'
         f'{html}</body></html>'
     )
@@ -518,12 +518,17 @@ with flik_live:
 
         st.divider()
         st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
-
 with flik_kal:
     st.subheader("📅 Gemensam Spelkalender – Stryktipset, Europatipset & Topptipset")
-    st.info("Här ser du alla spel samlade dag för dag (datum 1–31 till vänster). Om minst ett av spelen gick med vinst den dagen är rutan grön. Välj ett datum nedan för att se detaljerna eller ladda ner kalendern till mobilen.")
+    st.info("Här ser du alla spel samlade dag för dag (datum 1–31 till vänster). Om minst ett av spelen gick med vinst den dagen är rutan grön. Skriv in eller välj valfritt historiskt datum nedan (t.ex. 2022-11-17) för att se detaljerna!")
 
     cache_obj = ladda_cache()
+    tillgangliga_ar = sorted(
+        {str(p.get("datum", ""))[:4] for s in cache_obj.values() for p in s.get("poster", []) if len(str(p.get("datum", ""))) >= 4},
+        reverse=True
+    )
+    period_val = ["Senaste 12 månaderna"] + tillgangliga_ar
+
     ck1, ck2, ck3, ck4 = st.columns(4)
     with ck1:
         kal_stryk = st.selectbox("Insats Stryktipset:", [0, 100, 250, 500, 1000, 2200, 5000], index=5)
@@ -532,13 +537,13 @@ with flik_kal:
     with ck3:
         kal_topp = st.selectbox("Insats Topptipset:", [0, 50, 100, 250, 500, 1000], index=2)
     with ck4:
-        kal_period = st.selectbox("Årsintervall:", ["Senaste 12 månaderna", "Föregående 12 månader"], index=0)
+        kal_period = st.selectbox("Kalenderperiod / År:", period_val, index=0)
 
-    kal_html, datum_map, dl_html = bygg_kalender_och_datumdata(cache_obj, kal_period, kal_stryk, kal_europa, kal_topp)
+    kal_html, datum_map, dl_html = bygg_datum_och_kalender(cache_obj, kal_period, kal_stryk, kal_europa, kal_topp)
     st.download_button(
         "📥 Ladda ner färgkodad kalender till mobilen (.html)",
         data=dl_html,
-        file_name="Andelstravet_Spelkalender.html",
+        file_name=f"Andelstravet_Spelkalender_{kal_period.replace(' ', '_')}.html",
         mime="text/html"
     )
     st.markdown(kal_html, unsafe_allow_html=True)
@@ -546,7 +551,11 @@ with flik_kal:
     st.divider()
     if datum_map:
         alla_d_sort = sorted(datum_map.keys(), reverse=True)
-        valt_datum = st.selectbox("🔍 Klicka / välj ett datum för att se alla omgångar den dagen:", alla_d_sort, index=0)
+        valt_datum = st.selectbox(
+            f"🔍 Skriv in eller välj valfritt datum ({alla_d_sort[-1]} till {alla_d_sort[0]}):",
+            alla_d_sort,
+            index=0
+        )
         d_poster = datum_map[valt_datum]
         st.subheader(f"📊 Detaljer för {valt_datum}")
         for dp in d_poster:
@@ -556,6 +565,7 @@ with flik_kal:
                 st.success("🟢 " + rad_msg)
             else:
                 st.error("🔴 " + rad_msg)
+
 with flik_prov:
     st.subheader(f"🎮 {vald_produkt} – Återbetalning, Prognos & Månadstabell")
     with st.expander(f"📋 FAKTARUTA: Så har {vald_produkt} presterat historiskt", expanded=True):
@@ -571,9 +581,9 @@ with flik_prov:
         def_idx = tillgangliga_nivaer.index(cfg_nu["default_budget"]) if cfg_nu["default_budget"] in tillgangliga_nivaer else 0
         prov_budget = st.selectbox("Välj spelbelopp per omgång (kr):", tillgangliga_nivaer, index=def_idx, key=f"sel_b_{vald_produkt}")
     with col_p:
-        ant_omg_val = st.selectbox("Antal historiska omgångar:", [52, 104, 260], index=0, key=f"sel_p_{vald_produkt}")
+        ant_omg_val = st.selectbox("Antal historiska omgångar:", ["Alla (Hela historiken)", 52, 104, 260, 520], index=0, key=f"sel_p_{vald_produkt}")
 
-    urval_p = poster_lista[:ant_omg_val]
+    urval_p = poster_lista if ant_omg_val == "Alla (Hela historiken)" else poster_lista[:int(ant_omg_val)]
     manad_namn = {
         1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
         7: "Juli", 8: "Augusti", 9: "September", 10: "Oktober", 11: "November", 12: "December"
@@ -590,7 +600,7 @@ with flik_prov:
     tot_net = tot_v - tot_k
     aterbet = (tot_v / tot_k * 100.0) if tot_k > 0 else 0.0
     sum_txt = (
-        f"**Summering ({vald_produkt} – senaste {len(urval_p)} omg à {prov_budget:,} kr / {prov_budget/antal_andelar:,.0f} kr per andel):** "
+        f"**Summering ({vald_produkt} – {len(urval_p)} omg à {prov_budget:,} kr / {prov_budget/antal_andelar:,.0f} kr per andel):** "
         f"Spelat för **{tot_k:,.0f} kr** | Vinst: **{tot_v:,.0f} kr** | Netto: **{tot_net:+,.0f} kr** | "
         f"**Återbetalning: {aterbet:.1f}% ({aterbet:.0f} kr tillbaka per satsad 100-lapp)**"
     ).replace(",", " ")
@@ -652,7 +662,7 @@ with flik_faq:
         st.markdown(
             f"**Ja! Hos Svenska Spel Tillsammans kan du slå på \"Stående andel\" (prenumeration) för Stryktipset, Europatipset och Topptipset.** "
             f"Då bokas och betalas din andel helt automatiskt varje gång vi öppnar ett spel med **🟢 Grönt ljus** – och du missar aldrig en omgång.\n\n"
-            f"#### Så här gör du på 4 superenkla steg:\n"
+            f"**Så här gör du på 4 superenkla steg:**\n"
             f"1. **Gå med i laget:** Klicka på länken till **{LAG_NAMN}** (`{LAG_LANK}`) och logga in med **Mobilt BankID** *(kräver konto hos Svenska Spel och 18+ år)*.\n"
             f"2. **Välj spelform & Stående andel:** Inne på lagets sida väljer du **Stryktipset**, **Europatipset** eller **Topptipset** och klickar på **\"Stående andel\"** *(eller \"Prenumerera\")*.\n"
             f"3. **Ställ in antal andelar & maxbelopp:** Välj hur många andelar du vill ha (t.ex. 1 andel) och vilket maxbelopp du godkänner per omgång.\n"
@@ -700,7 +710,6 @@ with flik_faq:
             "* **Rakt av på antalet andelar:** Om ett system kostar 2 200 kr och delas på 10 andelar betalar du **220 kr** och äger exakt **10 %** av alla rader och vinster.\n"
             "* **Automatisk utbetalning:** Allt sköts via Svenska Spel Tillsammans – vinner systemet betalas din andel av vinsten ut direkt till ditt eget konto hos Svenska Spel utan krångel."
         )
-
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Publicering)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
@@ -769,4 +778,3 @@ with flik_admin:
             st.rerun()
     elif losen != "":
         st.error("Fel lösenord")
-
