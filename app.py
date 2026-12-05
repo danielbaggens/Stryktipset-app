@@ -279,31 +279,59 @@ def _tolka_tecken_fran_strang(text_val):
             return "1" if h > a else ("X" if h == a else "2")
     return None
 
-def _hamta_mal_fran_objekt(obj):
-    if not isinstance(obj, dict):
+def _extraktera_utfall_rekursivt(obj, djup=0):
+    if djup > 5 or obj is None:
         return None, None
-    for h_key, a_key in [
-        ("homeScore", "awayScore"),
-        ("homeGoals", "awayGoals"),
-        ("homeTeamScore", "awayTeamScore"),
-        ("scoreHome", "scoreAway"),
-    ]:
-        if obj.get(h_key) is not None and obj.get(a_key) is not None:
-            try:
-                return int(obj[h_key]), int(obj[a_key])
-            except Exception:
-                pass
-    participants = obj.get("participants") or obj.get("teams") or []
-    if isinstance(participants, list) and len(participants) >= 2:
-        p0, p1 = participants[0], participants[1]
-        if isinstance(p0, dict) and isinstance(p1, dict):
-            s0 = p0.get("score") if p0.get("score") is not None else p0.get("goals")
-            s1 = p1.get("score") if p1.get("score") is not None else p1.get("goals")
-            if s0 is not None and s1 is not None:
+    if isinstance(obj, str):
+        t = _tolka_tecken_fran_strang(obj)
+        if t:
+            stalln = obj.strip() if ("-" in obj or ":" in obj) else None
+            return stalln, t
+        return None, None
+    if isinstance(obj, list):
+        prio = ("FT", "FULL_TIME", "REGULAR", "CURRENT", "LIVE", "FINAL")
+        for p_typ in prio:
+            for item in obj:
+                if isinstance(item, dict) and str(item.get("type", "")).upper() == p_typ:
+                    st_res, tk_res = _extraktera_utfall_rekursivt(item, djup + 1)
+                    if tk_res:
+                        return st_res, tk_res
+        for item in reversed(obj):
+            st_res, tk_res = _extraktera_utfall_rekursivt(item, djup + 1)
+            if tk_res:
+                return st_res, tk_res
+        return None, None
+    if isinstance(obj, dict):
+        for h_k, a_k in [
+            ("homeScore", "awayScore"),
+            ("homeGoals", "awayGoals"),
+            ("homeTeamScore", "awayTeamScore"),
+            ("scoreHome", "scoreAway"),
+            ("home", "away"),
+        ]:
+            if obj.get(h_k) is not None and obj.get(a_k) is not None:
                 try:
-                    return int(s0), int(s1)
+                    h, a = int(obj[h_k]), int(obj[a_k])
+                    return f"{h} - {a}", ("1" if h > a else ("X" if h == a else "2"))
                 except Exception:
                     pass
+        parts = obj.get("participants") or obj.get("teams")
+        if isinstance(parts, list) and len(parts) >= 2:
+            p0, p1 = parts[0], parts[1]
+            if isinstance(p0, dict) and isinstance(p1, dict):
+                s0 = p0.get("score") if p0.get("score") is not None else p0.get("goals")
+                s1 = p1.get("score") if p1.get("score") is not None else p1.get("goals")
+                if s0 is not None and s1 is not None:
+                    try:
+                        h, a = int(s0), int(s1)
+                        return f"{h} - {a}", ("1" if h > a else ("X" if h == a else "2"))
+                    except Exception:
+                        pass
+        for key_namn in ("outcome", "result", "sign", "results", "score", "match", "sportEvent", "event"):
+            if key_namn in obj and obj[key_namn] is not None:
+                st_res, tk_res = _extraktera_utfall_rekursivt(obj[key_namn], djup + 1)
+                if tk_res:
+                    return st_res, tk_res
     return None, None
 def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=False, reserv_omgang=None):
     cfg = SPEL_KONFIG[spel_namn]
@@ -349,29 +377,12 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
             )
             for idx, ev in enumerate(ev_lista[:antal_m]):
                 ev_nr = ev.get("eventNumber", idx + 1)
-                h, a = _hamta_mal_fran_objekt(ev)
-                if h is None:
-                    h, a = _hamta_mal_fran_objekt(ev.get("match", {}))
-                if h is not None and a is not None:
-                    facit_stallning[ev_nr] = f"{h} - {a}"
-                    t_mal = "1" if h > a else ("X" if h == a else "2")
-                    facit_idx[idx] = t_mal
-                    facit_nr[ev_nr] = t_mal
-                else:
-                    raw_out = (
-                        ev.get("outcome")
-                        or ev.get("result")
-                        or ev.get("sign")
-                        or ev.get("sportEvent", {}).get("outcome")
-                        or ev.get("match", {}).get("result")
-                        or ""
-                    )
-                    t_str = _tolka_tecken_fran_strang(raw_out)
-                    if t_str:
-                        facit_idx[idx] = t_str
-                        facit_nr[ev_nr] = t_str
-                        if "-" in str(raw_out) or ":" in str(raw_out):
-                            facit_stallning[ev_nr] = str(raw_out).strip()
+                st_res, tk_res = _extraktera_utfall_rekursivt(ev)
+                if tk_res in ("1", "X", "2"):
+                    facit_idx[idx] = tk_res
+                    facit_nr[ev_nr] = tk_res
+                    if st_res:
+                        facit_stallning[ev_nr] = st_res
 
             for dist in res_data.get("distribution", []):
                 namn = str(dist.get("name", ""))
@@ -400,34 +411,19 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
         match_data = ev.get("match", {})
         status = match_data.get("status", ev.get("status", "Ej startad"))
 
-        h, a = _hamta_mal_fran_objekt(match_data)
-        if h is None:
-            h, a = _hamta_mal_fran_objekt(ev)
-
-        ev_raw = (
-            ev.get("outcome")
-            or ev.get("result")
-            or match_data.get("outcome")
-            or match_data.get("result")
-            or ""
-        )
-        ev_tecken = _tolka_tecken_fran_strang(ev_raw)
-
-        if h is not None and a is not None:
-            resultat_str = f"{h} - {a}"
-            tecken = "1" if h > a else ("X" if h == a else "2")
-        elif ev_tecken in ("1", "X", "2"):
-            resultat_str = str(ev_raw).strip() if ("-" in str(ev_raw) or ":" in str(ev_raw)) else facit_stallning.get(ev_nr, "Slut")
-            tecken = ev_tecken
+        st_ev, tk_ev = _extraktera_utfall_rekursivt(ev)
+        if tk_ev in ("1", "X", "2"):
+            tecken = tk_ev
+            resultat_str = st_ev or facit_stallning.get(ev_nr, "Slut")
         elif ev_nr in facit_nr:
-            resultat_str = facit_stallning.get(ev_nr, "Slut")
             tecken = facit_nr[ev_nr]
-        elif idx in facit_idx:
             resultat_str = facit_stallning.get(ev_nr, "Slut")
+        elif idx in facit_idx:
             tecken = facit_idx[idx]
+            resultat_str = facit_stallning.get(ev_nr, "Slut")
         else:
-            resultat_str = "- : -"
             tecken = None
+            resultat_str = "- : -"
 
         aktuella_tecken.append(tecken)
         matcher_info.append({
@@ -662,7 +658,6 @@ def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     )
 
     return html, datum_dict, nedladdning_html
-
 def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
     st.subheader(f"🎮 {spel_namn} – Återbetalning, Prognos & Månadstabell")
@@ -782,7 +777,7 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
     if rattningslage == "📡 Live-rättning just nu (Realtid)":
         if st.button("🔄 Uppdatera ställning & rätta rader", type="primary", key=f"upd_{spel_namn}"):
             st.rerun()
-        _, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, None, reserv_omgang=sparad_omgang)
+        omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, None, reserv_omgang=sparad_omgang)
     else:
         col_omg, col_btn = st.columns([2, 1])
         with col_omg:
@@ -791,7 +786,7 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
             st.write("")
             st.write("")
             st.button("📥 Hämta facit", key=f"btn_fac_{spel_namn}")
-        _, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, int(vald_omgang))
+        omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, int(vald_omgang))
 
     tecken_att_ratta = list(aktuella_tecken)
     if rattningslage == "🎯 Rätta / Simulera match för match (Steg-för-steg)":
@@ -839,6 +834,15 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
 
     st.divider()
     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
+
+    if antal_oppna == antal_m_sp and matcher_info:
+        with st.expander("🔍 Teknisk API-kontroll (om Svenska Spel saknar mål/utfall i svaret)"):
+            try:
+                r_dbg = requests.get(f"{cfg_sp['api']}/{omgang_vis}/result", headers=HEADERS, timeout=8)
+                st.write(f"Resultat-API status: `{r_dbg.status_code}` | Omgång: `{omgang_vis}`")
+                st.json(r_dbg.json())
+            except Exception as exc_dbg:
+                st.write(f"Fel vid API-kontroll: {exc_dbg}")
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
 col_top1, col_top2 = st.columns([2, 1])
 with col_top1:
@@ -1052,7 +1056,6 @@ with flik_admin:
                     filnamn = f"{cfg_adm['txt_prefix']}_system.txt" if antal_filer == 1 else f"{cfg_adm['txt_prefix']}_del{del_nr + 1}.txt"
                     fil_innehall = f"{cfg_adm['txt_header']}\n" + "\n".join("E," + ",".join(r) for r in del_rader)
                     st.download_button(f"📥 Ladda ner {filnamn} ({len(del_rader):,} rader)".replace(",", " "), fil_innehall, filnamn, "text/plain", key=f"dl_skarp_{admin_spel}_{del_nr}")
-
         st.divider()
         st.subheader("📊 Automatisk bakgrundsinsamling (Stryktipset, Europatipset & Topptipset)")
         st.info(
