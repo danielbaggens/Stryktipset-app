@@ -21,7 +21,7 @@ jobs:
           with sync_playwright() as p:
               browser = p.chromium.launch()
               page = browser.new_page()
-              page.goto('https://streamlit.app', wait_until='networkidle', timeout=60000)
+              page.goto('https://stryktipset-app-danielbaggens.streamlit.app/', wait_until='networkidle', timeout=60000)
               page.wait_for_timeout(5000)
               print('Sidtitel:', page.title())
               browser.close()
