@@ -26,6 +26,7 @@ BEVAKNING_FIL = "spelfördelning_historik.json"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 MAX_RADER_PER_FIL = 2200
 BEVAKNING_LAS = threading.Lock()
+
 SPEL_KONFIG = {
     "Stryktipset": {
         "api": "https://api.spela." + "svenskaspel.se/draw/1/stryktipset/draws",
@@ -81,6 +82,7 @@ SPEL_KONFIG = {
         )
     }
 }
+
 @st.cache_data
 def ladda_cache():
     if os.path.exists(CACHE_FIL):
@@ -196,6 +198,7 @@ def ladda_modell_och_grundmatris(spel_namn):
     rader_bas = np.array(godkanda_list, dtype=np.uint8)
     byten_bas = np.sum(rader_bas[:, :-1] != rader_bas[:, 1:], axis=1, dtype=np.uint8)
     return rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, float(s_low), float(s_high), float(lp_low), float(lp_high)
+
 def kor_super_reducering_app(spel_namn, streck_m, max_budget):
     cfg = SPEL_KONFIG[spel_namn]
     antal_m = cfg["matcher"]
@@ -254,6 +257,7 @@ def kor_super_reducering_app(spel_namn, streck_m, max_budget):
                 if len(valda_idx) >= max_budget:
                     break
     return sorterade[valda_idx], snitt_ev
+
 def tolka_spelstopp(close_time_str):
     if not close_time_str:
         return None
@@ -292,13 +296,25 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
 
     utdelning = {13: 0.0, 12: 0.0, 11: 0.0, 10: 0.0, 8: 0.0}
     facit_events = {}
+    facit_per_nr = {}
     try:
         res_bas = "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws" if spel_namn == "Topptipset" else api_bas
         r_res = requests.get(f"{res_bas}/{omgang}/result", headers=HEADERS, timeout=10)
         if r_res.status_code == 200:
-            res_data = r_res.json().get("result", {})
+            res_json = r_res.json()
+            res_data = res_json.get("result", res_json)
             for idx, ev in enumerate(res_data.get("events", [])[:antal_m]):
-                facit_events[idx] = ev.get("outcome", "").strip().upper()
+                raw_out = (
+                    ev.get("outcome")
+                    or ev.get("result")
+                    or ev.get("sportEvent", {}).get("outcome")
+                    or ""
+                )
+                utfall = str(raw_out).strip().upper()
+                if utfall in ("1", "X", "2"):
+                    facit_events[idx] = utfall
+                    ev_nr = ev.get("eventNumber", idx + 1)
+                    facit_per_nr[ev_nr] = utfall
             for dist in res_data.get("distribution", []):
                 namn = str(dist.get("name", ""))
                 raw = str(dist.get("amount", "0")).replace(" ", "").replace(",", ".")
@@ -317,7 +333,8 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     aktuella_tecken = []
 
     for idx, ev in enumerate(draw.get("drawEvents", [])[:antal_m]):
-        namn = ev.get("eventDescription", f"Match {idx+1}")
+        ev_nr = ev.get("eventNumber", idx + 1)
+        namn = ev.get("eventDescription", f"Match {ev_nr}")
         sf = ev.get("svenskaFolket", {})
         p1, px, p2 = float(sf.get("one", 33)), float(sf.get("x", 33)), float(sf.get("two", 34))
         streck_matris[idx] = [p1, px, p2]
@@ -327,11 +344,21 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
         h_score = match_data.get("homeScore")
         a_score = match_data.get("awayScore")
 
+        ev_out = str(ev.get("outcome") or match_data.get("outcome") or "").strip().upper()
+
         if h_score is not None and a_score is not None:
             h, a = int(h_score), int(a_score)
             resultat_str = f"{h} - {a}"
             tecken = "1" if h > a else ("X" if h == a else "2")
-        elif idx in facit_events and facit_events[idx] in ("1", "X", "2"):
+        elif ev_out in ("1", "X", "2"):
+            resultat_str = "Slut"
+            tecken = ev_out
+            status = "Avslutad"
+        elif ev_nr in facit_per_nr:
+            resultat_str = "Slut"
+            tecken = facit_per_nr[ev_nr]
+            status = "Avslutad"
+        elif idx in facit_events:
             resultat_str = "Slut"
             tecken = facit_events[idx]
             status = "Avslutad"
@@ -341,7 +368,7 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
 
         aktuella_tecken.append(tecken)
         matcher_info.append({
-            "Match": idx + 1, "Lag": namn, "Ställning": resultat_str,
+            "Match": ev_nr, "Lag": namn, "Ställning": resultat_str,
             "Tecken": tecken if tecken else "Ej startad", "Status": status,
             "1 (%)": p1, "X (%)": px, "2 (%)": p2
         })
@@ -349,6 +376,7 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     if returnera_spelstopp:
         return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning, spelstopp_dt
     return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning
+
 def berakna_schema_intervall_min(kvar_min):
     if kvar_min is None:
         return 60, "Väntar på kupong (60 min)"
@@ -467,6 +495,7 @@ def starta_bakgrundstrad():
     return True
 
 starta_bakgrundstrad()
+
 def bygg_bevakning_csv(historik_lista):
     rader_csv = [
         "Tidpunkt;Spel;Omgang;Spelstopp;Kvar_Min;Fas;Budget_Kr;EV;Beraknad_Utdelning;Rekommendation;Streckfordelning_1_X_2"
@@ -495,6 +524,7 @@ def las_system_rader(spel_namn):
     with open(fil, "r", encoding="utf-8") as f:
         data = json.load(f)
         return data.get("omgang"), data.get("rader", []), int(data.get("mult", 1))
+
 def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     budget_map = {"Stryktipset": b_stryk, "Europatipset": b_europa, "Topptipset": b_topp}
     kort_namn = {"Stryktipset": "Stryk", "Europatipset": "Europa", "Topptipset": "Topp"}
@@ -661,6 +691,7 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         m_html += '</tr>'
     m_html += '</tbody></table></div>'
     st.markdown(m_html, unsafe_allow_html=True)
+
 def visa_live_rattning_flik(spel_namn, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
     antal_m_sp = cfg_sp["matcher"]
@@ -717,7 +748,7 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
                 manuella_tecken.append(None if val == "Öppen (Kvar)" else val)
             tecken_att_ratta = manuella_tecken
 
-    rader_arr = np.array(rader)
+    rader_arr = np.char.upper(np.char.strip(np.array(rader, dtype=str)))
     potentiella_ratt = np.zeros(len(rader_arr), dtype=int)
     antal_oppna = 0
     for i, tecken in enumerate(tecken_att_ratta):
@@ -749,6 +780,7 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
 
     st.divider()
     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
+
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
 col_top1, col_top2 = st.columns([2, 1])
 with col_top1:
@@ -790,6 +822,7 @@ with flik_europa_live:
 
 with flik_topp_live:
     visa_live_rattning_flik("Topptipset", antal_andelar)
+
 with flik_kal:
     st.subheader("📅 Gemensam Spelkalender – Stryktipset, Europatipset & Topptipset")
     st.info("Här ser du alla spel samlade dag för dag (datum 1–31 till vänster). Om minst ett av spelen gick med vinst den dagen är rutan grön. Skriv in eller välj valfritt historiskt datum nedan (t.ex. 2022-11-17) för att se detaljerna!")
@@ -846,6 +879,7 @@ with flik_europa_tab:
 
 with flik_topp_tab:
     visa_aterbetalning_och_tabell("Topptipset", ladda_cache(), antal_andelar)
+
 with flik_faq:
     st.header("❓ Vanliga frågor (FAQ) & Så funkar vårt bolagsspel")
     st.link_button(f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans", LAG_LANK, type="primary")
@@ -902,6 +936,7 @@ with flik_faq:
             "* **Rakt av på antalet andelar:** Om ett system kostar 2 200 kr och delas på 10 andelar betalar du **220 kr** och äger exakt **10 %** av alla rader och vinster.\n"
             "* **Automatisk utbetalning:** Allt sköts via Svenska Spel Tillsammans – vinner systemet betalas din andel av vinsten ut direkt till ditt eget konto hos Svenska Spel utan krångel."
         )
+
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
@@ -1041,3 +1076,4 @@ with flik_admin:
             st.rerun()
     elif losen != "":
         st.error("Fel lösenord")
+
