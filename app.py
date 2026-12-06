@@ -1187,24 +1187,42 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=20):
     cfg = SPEL_KONFIG[spel_namn]
     detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
     lista = []
-    try:
-        r = requests.get(f"{detalj_bas}/results", headers=HEADERS, timeout=10)
-        if r.status_code == 200:
-            for item in r.json().get("results", [])[:antal]:
-                nr = item.get("drawNumber")
-                st_dt = tolka_spelstopp(item.get("closeTime") or item.get("regCloseTime"))
-                datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
-                if nr is not None:
-                    lista.append((int(nr), f"Omgång #{nr} ({datum_txt})" if datum_txt else f"Omgång #{nr}"))
-    except Exception:
-        pass
-    return lista
+    sedda_nr = set()
+
+    for res_url in (f"{detalj_bas}/results", f"{cfg['api']}/results"):
+        try:
+            r = requests.get(res_url, headers=HEADERS, timeout=8)
+            if r.status_code == 200:
+                raw_data = r.json()
+                poster = raw_data.get("results") or raw_data.get("draws") or []
+                for item in poster[:antal]:
+                    nr = item.get("drawNumber")
+                    if nr is not None and int(nr) not in sedda_nr:
+                        st_dt = tolka_spelstopp(item.get("closeTime") or item.get("regCloseTime") or item.get("drawDate"))
+                        datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else str(item.get("drawDate", ""))[:10]
+                        sedda_nr.add(int(nr))
+                        lista.append((int(nr), f"Omgång #{nr} ({datum_txt})" if datum_txt else f"Omgång #{nr}"))
+            if lista:
+                break
+        except Exception:
+            continue
+
+    if not lista:
+        cache_obj = ladda_cache()
+        for post in cache_obj.get(spel_namn, {}).get("poster", [])[:antal]:
+            nr = post.get("omg")
+            d_str = str(post.get("datum", ""))[:10]
+            if str(nr).isdigit() and int(nr) not in sedda_nr:
+                sedda_nr.add(int(nr))
+                lista.append((int(nr), f"Omgång #{nr} ({d_str})" if d_str else f"Omgång #{nr}"))
+
+    return sorted(lista, key=lambda x: x[0], reverse=True)
 
 def visa_provspela_senaste_flik(ant_andelar):
     st.subheader("🔮 Provspela senaste kupongen – Facit & Resultat med vår reducering")
     st.caption(
         "Välj spelform, senaste omgång och valfritt spelbelopp så körs vår matematiska modell på den kupongen "
-        "och visar exakt hur många rätt och hur stor vinsten hade blivit!"
+        "och visar exakt datum, utdelning, antal rätt och hur stor vinsten hade blivit!"
     )
 
     c_p1, c_p2, c_p3, c_p4 = st.columns([1.3, 1.7, 1.2, 1.0])
@@ -1214,17 +1232,17 @@ def visa_provspela_senaste_flik(ant_andelar):
     antal_m_p = cfg_p["matcher"]
     max_r_p = 20000 if antal_m_p == 13 else 5000
 
-    senaste_lista = hamta_senaste_avslutade_omgangar(valt_spel_p, antal=20)
+    senaste_lista = hamta_senaste_avslutade_omgangar(valt_spel_p, antal=25)
     with c_p2:
         if senaste_lista:
             vald_omg_p = st.selectbox(
-                "2. Välj omgång (senaste överst):",
+                "2. Välj omgång & datum (senaste överst):",
                 [x[0] for x in senaste_lista],
                 format_func=lambda nr: next((lbl for n, lbl in senaste_lista if n == nr), f"Omgång #{nr}"),
                 key="prov_omg_sel"
             )
         else:
-            default_karta_p = {"Stryktipset": 2950, "Europatipset": 2720, "Topptipset": 4482}
+            default_karta_p = {"Stryktipset": 2950, "Europatipset": 2630, "Topptipset": 4482}
             vald_omg_p = st.number_input("2. Ange omgångsnummer:", value=default_karta_p[valt_spel_p], step=1, key="prov_omg_num")
 
     with c_p3:
@@ -1250,14 +1268,19 @@ def visa_provspela_senaste_flik(ant_andelar):
 
         valda_unika, snitt_ev_p = kor_super_reducering_app(valt_spel_p, streck_m, int(prov_unika_kr))
         manad_p = stopp_dt.month if stopp_dt else date.today().month
+        datum_vis_p = stopp_dt.strftime("%Y-%m-%d %H:%M") if stopp_dt else "Okänt datum"
         ar_guld_p = manad_p in cfg_p["guld_manader"]
         ska_spelas_p = (snitt_ev_p >= cfg_p["ev_grans"]) or (ar_guld_p and snitt_ev_p >= 1.00)
         signal_txt = "🟢 GRÖNT LJUS (Modellen rekommenderade spel)" if ska_spelas_p else "🔴 VILA (Modellen rekommenderade att stå över)"
 
     st.info(
-        f"**{valt_spel_p} Omgång #{omg_vis}** | Insats: **{prov_unika_kr:,} rader × {prov_mult} = {tot_insats_p:,} kr** "
+        f"**{valt_spel_p} Omgång #{omg_vis}** | Spelstopp: **{datum_vis_p}** | "
+        f"Insats: **{prov_unika_kr:,} rader × {prov_mult} = {tot_insats_p:,} kr** "
         f"(**{tot_insats_p / ant_andelar:,.0f} kr/andel**) | EV: **{snitt_ev_p:.2f}x** | Signal: **{signal_txt}**".replace(",", " ")
     )
+
+    def _fmt_utd_p(belopp_val):
+        return f"{belopp_val:,.0f} kr".replace(",", " ") if belopp_val > 0 else "Ej fastställd / Jackpot"
 
     potentiella_ratt = np.zeros(len(valda_unika), dtype=int)
     antal_oppna = 0
@@ -1278,10 +1301,18 @@ def visa_provspela_senaste_flik(ant_andelar):
         k11 = int(np.sum(potentiella_ratt == 11)) * int(prov_mult)
         k10 = int(np.sum(potentiella_ratt == 10)) * int(prov_mult)
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("13 rätt", f"{k13:,} st".replace(",", " "))
-        c2.metric("12 rätt", f"{k12:,} st".replace(",", " "))
-        c3.metric("11 rätt", f"{k11:,} st".replace(",", " "))
-        c4.metric("10 rätt", f"{k10:,} st".replace(",", " "))
+        c1.metric("13 rätt", f"{k13:,} st".replace(",", " "), delta=f"Utd: {_fmt_utd_p(utdelning[13])}")
+        c2.metric("12 rätt", f"{k12:,} st".replace(",", " "), delta=f"Utd: {_fmt_utd_p(utdelning[12])}")
+        c3.metric("11 rätt", f"{k11:,} st".replace(",", " "), delta=f"Utd: {_fmt_utd_p(utdelning[11])}")
+        c4.metric("10 rätt", f"{k10:,} st".replace(",", " "), delta=f"Utd: {_fmt_utd_p(utdelning[10])}")
+
+        st.markdown(
+            f"💵 **Fastställd utdelning per rad ({valt_spel_p} #{omg_vis} – {datum_vis_p[:10]}):** "
+            f"**13 rätt:** {_fmt_utd_p(utdelning[13])} | "
+            f"**12 rätt:** {_fmt_utd_p(utdelning[12])} | "
+            f"**11 rätt:** {_fmt_utd_p(utdelning[11])} | "
+            f"**10 rätt:** {_fmt_utd_p(utdelning[10])}"
+        )
 
         if antal_oppna == 0 and any(utdelning.values()):
             tot_vinst = (k13 * utdelning[13]) + (k12 * utdelning[12]) + (k11 * utdelning[11]) + (k10 * utdelning[10])
@@ -1294,7 +1325,12 @@ def visa_provspela_senaste_flik(ant_andelar):
             st.info(f"🎯 **Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
     else:
         k8 = int(np.sum(potentiella_ratt == 8)) * int(prov_mult)
-        st.metric("8 rätt", f"{k8:,} st".replace(",", " "))
+        st.metric("8 rätt", f"{k8:,} st".replace(",", " "), delta=f"Utd: {_fmt_utd_p(utdelning[8])}")
+        st.markdown(
+            f"💵 **Fastställd utdelning per rad ({valt_spel_p} #{omg_vis} – {datum_vis_p[:10]}):** "
+            f"**8 rätt:** {_fmt_utd_p(utdelning[8])}"
+        )
+
         if antal_oppna == 0 and utdelning[8] > 0:
             tot_vinst = k8 * utdelning[8]
             netto_p = tot_vinst - tot_insats_p
@@ -1322,6 +1358,7 @@ def visa_provspela_senaste_flik(ant_andelar):
         }
         for i, m in enumerate(matcher_info)
     ])
+
 def visa_torrspel_flik(ant_andelar):
     st.subheader("🧪 Torrspel & Tidsanalys (2 timmar före vs 5 min före spelstopp)")
     st.caption(
