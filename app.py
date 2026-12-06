@@ -855,6 +855,7 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
                 urval_p = []
         else:
             st.caption(f"Visar samtliga **{len(poster_lista)}** sparade omgångar.")
+
     per_m = {m: [] for m in range(1, 13)}
     tot_k = tot_v = 0.0
     for p in urval_p:
@@ -1055,13 +1056,15 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
         col_sl1, col_sl2 = st.columns([2, 1])
         with col_sl1:
             antal_avgjorda = st.slider(f"Antal spelade matcher (0 = före avspark, {antal_m_sp} = fulltid)", 0, antal_m_sp, antal_m_sp, key=f"sl_{spel_namn}")
-                        with col_sl2:
+        with col_sl2:
             sim_belopp = st.selectbox(
                 "💰 Om vi skulle spelat för (kr):",
-,
+                list((100, 200, 250, 300, 500, 1000, 2200, 3000, 5000)),
                 index=0 if antal_m_sp == 8 or spel_namn == "Europatipset" else 6,
                 key=f"sim_bel_{spel_namn}"
             )
+
+               
         with st.expander("🎛️ Välj tecken match för match (1 / X / 2 / Öppen)", expanded=True):
             manuella_tecken = []
             for idx in range(min(antal_m_sp, len(matcher_info))):
@@ -1072,7 +1075,6 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
                 val = st.selectbox(f"Match {idx+1}: {lag_namn}", alternativ, index=default_idx, key=f"m_sim_{spel_namn}_{idx}")
                 manuella_tecken.append(None if val == "Öppen (Kvar)" else val)
             tecken_att_ratta = manuella_tecken
-
     def _formatera_utdelning(belopp_val):
         if belopp_val > 0:
             return f"{belopp_val:,.0f} kr".replace(",", " ")
