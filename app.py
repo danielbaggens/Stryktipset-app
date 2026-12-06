@@ -1183,6 +1183,145 @@ def visa_analys_flik(ant_andelar):
         "Ett reduceringssystem vinner inte varje vecka – poängen är att vi **inte spelar bort pengar på favoritomgångar med låg utdelning**, "
         "utan sparar krutet till omgångar med bra spelvärde där en enda fullträff betalar tillbaka många gånger om."
     )
+def hamta_senaste_avslutade_omgangar(spel_namn, antal=20):
+    cfg = SPEL_KONFIG[spel_namn]
+    detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
+    lista = []
+    try:
+        r = requests.get(f"{detalj_bas}/results", headers=HEADERS, timeout=10)
+        if r.status_code == 200:
+            for item in r.json().get("results", [])[:antal]:
+                nr = item.get("drawNumber")
+                st_dt = tolka_spelstopp(item.get("closeTime") or item.get("regCloseTime"))
+                datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
+                if nr is not None:
+                    lista.append((int(nr), f"Omgång #{nr} ({datum_txt})" if datum_txt else f"Omgång #{nr}"))
+    except Exception:
+        pass
+    return lista
+
+def visa_provspela_senaste_flik(ant_andelar):
+    st.subheader("🔮 Provspela senaste kupongen – Facit & Resultat med vår reducering")
+    st.caption(
+        "Välj spelform, senaste omgång och valfritt spelbelopp så körs vår matematiska modell på den kupongen "
+        "och visar exakt hur många rätt och hur stor vinsten hade blivit!"
+    )
+
+    c_p1, c_p2, c_p3, c_p4 = st.columns([1.3, 1.7, 1.2, 1.0])
+    with c_p1:
+        valt_spel_p = st.selectbox("1. Välj spelform:", ["Stryktipset", "Europatipset", "Topptipset"], key="prov_spel")
+    cfg_p = SPEL_KONFIG[valt_spel_p]
+    antal_m_p = cfg_p["matcher"]
+    max_r_p = 20000 if antal_m_p == 13 else 5000
+
+    senaste_lista = hamta_senaste_avslutade_omgangar(valt_spel_p, antal=20)
+    with c_p2:
+        if senaste_lista:
+            vald_omg_p = st.selectbox(
+                "2. Välj omgång (senaste överst):",
+                [x[0] for x in senaste_lista],
+                format_func=lambda nr: next((lbl for n, lbl in senaste_lista if n == nr), f"Omgång #{nr}"),
+                key="prov_omg_sel"
+            )
+        else:
+            default_karta_p = {"Stryktipset": 2950, "Europatipset": 2720, "Topptipset": 4482}
+            vald_omg_p = st.number_input("2. Ange omgångsnummer:", value=default_karta_p[valt_spel_p], step=1, key="prov_omg_num")
+
+    with c_p3:
+        prov_unika_kr = st.number_input(
+            "3. Unika rader (kr):",
+            min_value=50,
+            max_value=max_r_p,
+            value=cfg_p["default_budget"],
+            step=50,
+            key="prov_unika"
+        )
+    with c_p4:
+        prov_mult = st.number_input("4. Multiplikator:", min_value=1, max_value=100, value=1, step=1, key="prov_mult")
+
+    tot_insats_p = int(prov_unika_kr) * int(prov_mult)
+    with st.spinner(f"Hämtar {valt_spel_p} Omgång #{vald_omg_p} och kör reduceringen..."):
+        omg_vis, matcher_info, streck_m, aktuella_tecken, utdelning, stopp_dt = hamta_kupong_och_resultat(
+            valt_spel_p, int(vald_omg_p), returnera_spelstopp=True
+        )
+        if not matcher_info:
+            st.warning("Kunde inte hämta kupongdata för vald omgång.")
+            return
+
+        valda_unika, snitt_ev_p = kor_super_reducering_app(valt_spel_p, streck_m, int(prov_unika_kr))
+        manad_p = stopp_dt.month if stopp_dt else date.today().month
+        ar_guld_p = manad_p in cfg_p["guld_manader"]
+        ska_spelas_p = (snitt_ev_p >= cfg_p["ev_grans"]) or (ar_guld_p and snitt_ev_p >= 1.00)
+        signal_txt = "🟢 GRÖNT LJUS (Modellen rekommenderade spel)" if ska_spelas_p else "🔴 VILA (Modellen rekommenderade att stå över)"
+
+    st.info(
+        f"**{valt_spel_p} Omgång #{omg_vis}** | Insats: **{prov_unika_kr:,} rader × {prov_mult} = {tot_insats_p:,} kr** "
+        f"(**{tot_insats_p / ant_andelar:,.0f} kr/andel**) | EV: **{snitt_ev_p:.2f}x** | Signal: **{signal_txt}**".replace(",", " ")
+    )
+
+    potentiella_ratt = np.zeros(len(valda_unika), dtype=int)
+    antal_oppna = 0
+    karta_t = {"1": 0, "X": 1, "2": 2}
+    for i, tecken in enumerate(aktuella_tecken):
+        if tecken is None:
+            potentiella_ratt += 1
+            antal_oppna += 1
+        else:
+            potentiella_ratt += (valda_unika[:, i] == karta_t[tecken])
+
+    max_ratt = int(np.max(potentiella_ratt)) if len(potentiella_ratt) > 0 else 0
+    antal_med_max = int(np.sum(potentiella_ratt == max_ratt)) * int(prov_mult) if len(potentiella_ratt) > 0 else 0
+
+    if antal_m_p == 13:
+        k13 = int(np.sum(potentiella_ratt == 13)) * int(prov_mult)
+        k12 = int(np.sum(potentiella_ratt == 12)) * int(prov_mult)
+        k11 = int(np.sum(potentiella_ratt == 11)) * int(prov_mult)
+        k10 = int(np.sum(potentiella_ratt == 10)) * int(prov_mult)
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("13 rätt", f"{k13:,} st".replace(",", " "))
+        c2.metric("12 rätt", f"{k12:,} st".replace(",", " "))
+        c3.metric("11 rätt", f"{k11:,} st".replace(",", " "))
+        c4.metric("10 rätt", f"{k10:,} st".replace(",", " "))
+
+        if antal_oppna == 0 and any(utdelning.values()):
+            tot_vinst = (k13 * utdelning[13]) + (k12 * utdelning[12]) + (k11 * utdelning[11]) + (k10 * utdelning[10])
+            netto_p = tot_vinst - tot_insats_p
+            if netto_p > 0:
+                st.success(f"💰 **VINST! Total utdelning: {tot_vinst:,.0f} kr | Nettovinst: +{netto_p:,.0f} kr ({netto_p / ant_andelar:+,.0f} kr/andel)**".replace(",", " "))
+            else:
+                st.error(f"📉 **Resultat: Total utdelning {tot_vinst:,.0f} kr | Netto: {netto_p:+,.0f} kr ({netto_p / ant_andelar:+,.0f} kr/andel)**".replace(",", " "))
+        else:
+            st.info(f"🎯 **Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
+    else:
+        k8 = int(np.sum(potentiella_ratt == 8)) * int(prov_mult)
+        st.metric("8 rätt", f"{k8:,} st".replace(",", " "))
+        if antal_oppna == 0 and utdelning[8] > 0:
+            tot_vinst = k8 * utdelning[8]
+            netto_p = tot_vinst - tot_insats_p
+            if netto_p > 0:
+                st.success(f"💰 **VINST! Total utdelning: {tot_vinst:,.0f} kr | Nettovinst: +{netto_p:,.0f} kr ({netto_p / ant_andelar:+,.0f} kr/andel)**".replace(",", " "))
+            else:
+                st.error(f"📉 **Resultat: Total utdelning {tot_vinst:,.0f} kr | Netto: {netto_p:+,.0f} kr ({netto_p / ant_andelar:+,.0f} kr/andel)**".replace(",", " "))
+        else:
+            st.info(f"🎯 **Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
+
+    basta_idx = int(np.argmax(potentiella_ratt))
+    tecken_map = ["1", "X", "2"]
+    basta_rad_str = [tecken_map[x] for x in valda_unika[basta_idx]]
+
+    st.markdown("### 📋 Matchgenomgång & Vår bästa rad")
+    st.table([
+        {
+            "Match": m["Match"],
+            "Lag": m["Lag"],
+            "Streck (1/X/2)": f"{m['1 (%)']:.0f} / {m['X (%)']:.0f} / {m['2 (%)']:.0f}%",
+            "Ställning": m["Ställning"],
+            "Facit": aktuella_tecken[i] or "⏳ Kvar",
+            "Vår bästa rad": basta_rad_str[i],
+            "Träff": "✅" if aktuella_tecken[i] == basta_rad_str[i] else ("⏳" if aktuella_tecken[i] is None else "❌")
+        }
+        for i, m in enumerate(matcher_info)
+    ])
 def visa_torrspel_flik(ant_andelar):
     st.subheader("🧪 Torrspel & Tidsanalys (2 timmar före vs 5 min före spelstopp)")
     st.caption(
@@ -1402,6 +1541,7 @@ with col_top2:
     flik_stryk_live,
     flik_europa_live,
     flik_topp_live,
+    flik_provspela,
     flik_torrspel,
     flik_analys,
     flik_kal,
@@ -1414,6 +1554,7 @@ with col_top2:
     "⚽ Stryktipset – Live",
     "⚽ Europatipset – Live",
     "⚽ Topptipset – Live",
+    "🔮 Provspela senaste",
     "🧪 Torrspel & Tidsanalys",
     "🔍 Analys & Lärdomar",
     "📅 Spelkalender",
@@ -1432,6 +1573,9 @@ with flik_europa_live:
 
 with flik_topp_live:
     visa_live_rattning_flik("Topptipset", antal_andelar)
+
+with flik_provspela:
+    visa_provspela_senaste_flik(antal_andelar)
 
 with flik_torrspel:
     visa_torrspel_flik(antal_andelar)
@@ -1764,7 +1908,6 @@ with flik_admin:
                     ])
         else:
             st.caption("Inga mätningar sparade ännu. Bakgrundstråden sparar automatiskt så fort något spel är inom 24 timmar före spelstopp (eller klicka på knappen ovan för att testa direkt).")
-
         st.divider()
         if st.button(f"🗑️ Rensa publicerat {admin_spel}-spel från Live-rättningen"):
             fil_sp = cfg_adm["sparad_json"]
