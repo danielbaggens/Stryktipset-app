@@ -1183,23 +1183,26 @@ def visa_analys_flik(ant_andelar):
         "Ett reduceringssystem vinner inte varje vecka – poängen är att vi **inte spelar bort pengar på favoritomgångar med låg utdelning**, "
         "utan sparar krutet till omgångar med bra spelvärde där en enda fullträff betalar tillbaka många gånger om."
     )
-def hamta_senaste_avslutade_omgangar(spel_namn, antal=20):
+def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
     cfg = SPEL_KONFIG[spel_namn]
     detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
     lista = []
     sedda_nr = set()
+    idag_str = date.today().isoformat()
 
     for res_url in (f"{detalj_bas}/results", f"{cfg['api']}/results"):
         try:
-            r = requests.get(res_url, headers=HEADERS, timeout=8)
+            r = requests.get(res_url, headers=HEADERS, timeout=6)
             if r.status_code == 200:
                 raw_data = r.json()
                 poster = raw_data.get("results") or raw_data.get("draws") or []
                 for item in poster[:antal]:
                     nr = item.get("drawNumber")
-                    if nr is not None and int(nr) not in sedda_nr:
+                    if nr is not None and str(nr).isdigit() and int(nr) < 50000 and int(nr) not in sedda_nr:
                         st_dt = tolka_spelstopp(item.get("closeTime") or item.get("regCloseTime") or item.get("drawDate"))
                         datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else str(item.get("drawDate", ""))[:10]
+                        if datum_txt and datum_txt > idag_str:
+                            continue
                         sedda_nr.add(int(nr))
                         lista.append((int(nr), f"Omgång #{nr} ({datum_txt})" if datum_txt else f"Omgång #{nr}"))
             if lista:
@@ -1208,13 +1211,36 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=20):
             continue
 
     if not lista:
+        try:
+            r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
+            if r_nu.status_code == 200:
+                draws_nu = r_nu.json().get("draws", [])
+                if draws_nu:
+                    start_nr = int(draws_nu[0].get("drawNumber", 0))
+                    for kand_nr in range(start_nr, max(1, start_nr - 25), -1):
+                        if len(lista) >= antal:
+                            break
+                        r_d = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=5)
+                        if r_d.status_code == 200:
+                            d_obj = r_d.json().get("draw", {})
+                            if d_obj.get("drawEvents"):
+                                st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
+                                datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
+                                sedda_nr.add(kand_nr)
+                                lista.append((kand_nr, f"Omgång #{kand_nr} ({datum_txt})" if datum_txt else f"Omgång #{kand_nr}"))
+        except Exception:
+            pass
+
+    if not lista:
         cache_obj = ladda_cache()
-        for post in cache_obj.get(spel_namn, {}).get("poster", [])[:antal]:
+        for post in cache_obj.get(spel_namn, {}).get("poster", []):
             nr = post.get("omg")
             d_str = str(post.get("datum", ""))[:10]
-            if str(nr).isdigit() and int(nr) not in sedda_nr:
+            if str(nr).isdigit() and int(nr) < 50000 and "2000-01-01" <= d_str <= idag_str and int(nr) not in sedda_nr:
                 sedda_nr.add(int(nr))
-                lista.append((int(nr), f"Omgång #{nr} ({d_str})" if d_str else f"Omgång #{nr}"))
+                lista.append((int(nr), f"Omgång #{nr} ({d_str})"))
+                if len(lista) >= antal:
+                    break
 
     return sorted(lista, key=lambda x: x[0], reverse=True)
 
