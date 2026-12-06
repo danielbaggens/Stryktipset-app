@@ -811,21 +811,50 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         st.markdown(cfg_sp["faktaruta"])
 
     spel_cache = cache_data.get(spel_namn, {})
-    tillgangliga_nivaer = spel_cache.get("nivaer", [100, 250, 500, 1000, 2200, 5000])
+    tillgangliga_nivaer = sorted(spel_cache.get("nivaer", [100, 250, 500, 1000, 2200, 5000]))
     poster_lista = spel_cache.get("poster", [])
 
-    col_b, col_p = st.columns(2)
-    with col_b:
-        def_idx = tillgangliga_nivaer.index(cfg_sp["default_budget"]) if cfg_sp["default_budget"] in tillgangliga_nivaer else 0
-        prov_budget = st.selectbox("Välj spelbelopp per omgång (kr):", tillgangliga_nivaer, index=def_idx, key=f"sel_b_{spel_namn}")
-    with col_p:
-        ant_omg_val = st.selectbox("Antal historiska omgångar:", ["Alla (Hela historiken)", 52, 104, 260, 520], index=0, key=f"sel_p_{spel_namn}")
-
-    urval_p = poster_lista if ant_omg_val == "Alla (Hela historiken)" else poster_lista[:int(ant_omg_val)]
     manad_namn = {
         1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
         7: "Juli", 8: "Augusti", 9: "September", 10: "Oktober", 11: "November", 12: "December"
     }
+
+    col_b, col_p, col_extra = st.columns([1.2, 1.4, 1.4])
+    with col_b:
+        def_idx = tillgangliga_nivaer.index(cfg_sp["default_budget"]) if cfg_sp["default_budget"] in tillgangliga_nivaer else 0
+        prov_budget = st.selectbox("Välj spelbelopp per omgång (kr):", tillgangliga_nivaer, index=def_idx, key=f"sel_b_{spel_namn}")
+    with col_p:
+        urval_typ = st.selectbox(
+            "Urval / Historiska omgångar:",
+            [
+                "Alla (Hela historiken)",
+                "X antal omgångar bakåt (frival)",
+                "Samma månad flera år",
+                "Specifik månad (senaste året)"
+            ],
+            index=0,
+            key=f"sel_p_{spel_namn}"
+        )
+
+    urval_p = poster_lista
+    with col_extra:
+        if urval_typ == "X antal omgångar bakåt (frival)":
+            max_o = max(1, len(poster_lista))
+            ant_frival = st.number_input("Antal omgångar bakåt:", min_value=1, max_value=max_o, value=min(52, max_o), step=5, key=f"frival_{spel_namn}")
+            urval_p = poster_lista[:int(ant_frival)]
+        elif urval_typ == "Samma månad flera år":
+            vald_m_nr = st.selectbox("Välj månad (alla år):", list(range(1, 13)), format_func=lambda m: manad_namn[m], key=f"m_flera_{spel_namn}")
+            urval_p = [p for p in poster_lista if int(p.get("manad", 0)) == vald_m_nr]
+        elif urval_typ == "Specifik månad (senaste året)":
+            vald_m_nr = st.selectbox("Välj månad (senaste året):", list(range(1, 13)), format_func=lambda m: manad_namn[m], key=f"m_sen_{spel_namn}")
+            m_poster = [p for p in poster_lista if int(p.get("manad", 0)) == vald_m_nr]
+            if m_poster:
+                senaste_ar = max(str(p.get("datum", ""))[:4] for p in m_poster)
+                urval_p = [p for p in m_poster if str(p.get("datum", ""))[:4] == senaste_ar]
+            else:
+                urval_p = []
+        else:
+            st.caption(f"Visar samtliga **{len(poster_lista)}** sparade omgångar.")
     per_m = {m: [] for m in range(1, 13)}
     tot_k = tot_v = 0.0
     for p in urval_p:
@@ -833,7 +862,13 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         net = v - prov_budget
         tot_k += prov_budget
         tot_v += v
-        per_m[p["manad"]].append({"omg": p["omg"], "netto": net})
+        per_m[int(p["manad"])].append({
+            "omg": p["omg"],
+            "datum": str(p.get("datum", ""))[:10],
+            "netto": net,
+            "vinst": v,
+            "vinster_alla": p.get("vinster", {})
+        })
 
     tot_net = tot_v - tot_k
     aterbet = (tot_v / tot_k * 100.0) if tot_k > 0 else 0.0
@@ -850,34 +885,45 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
     max_k = max((len(v) for v in per_m.values()), default=0)
     m_html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
     m_html += '<thead><tr style="background-color:#262730; color:white;"><th style="padding:8px; text-align:left; border:1px solid #444;">Månad</th>'
-    m_html += '<th style="padding:8px; border:1px solid #444;">Återbetalning (kr per 100-lapp)</th>'
-    m_html += '<th style="padding:8px; border:1px solid #444;">Bästa insatsnivå i månaden</th>'
+    m_html += '<th style="padding:8px; border:1px solid #444;">Vald insats (' + f"{prov_budget:,} kr".replace(",", " ") + ')</th>'
+    m_html += '<th style="padding:8px; border:1px solid #444;">Bästa insatsnivå i månaden (samma urval)</th>'
     for ci in range(max_k):
         m_html += f'<th style="padding:8px; border:1px solid #444;">Omg {ci+1}</th>'
     m_html += '</tr></thead><tbody>'
 
     for m in range(1, 13):
         plist = per_m[m]
+        if urval_typ in ("Samma månad flera år", "Specifik månad (senaste året)") and not plist:
+            continue
         mk = len(plist) * prov_budget
-        mv = sum(x["netto"] + prov_budget for x in plist)
+        mv = sum(x["vinst"] for x in plist)
         r_pct = (mv / mk * 100.0) if mk > 0 else 0.0
         r_st = "background-color:#d4edda; color:#155724; font-weight:bold;" if r_pct >= 100.0 else ("background-color:#f8d7da; color:#721c24;" if mk > 0 else "background-color:#f0f2f6; color:#333;")
         r_tx = f"{r_pct:.1f}% ({r_pct:.0f} kr)" if mk > 0 else "-"
 
-        basta_niv = tillgangliga_nivaer[0]
-        basta_pct = -1.0
-        basta_tot_k = 0
+        basta_niv = prov_budget
+        basta_pct = r_pct
+        basta_tot_k = mk
+        basta_tot_net = mv - mk
         for niv in tillgangliga_nivaer:
-            m_poster_niv = [x for x in urval_p if x["manad"] == m]
-            kn = len(m_poster_niv) * niv
-            vn = sum(float(x["vinster"].get(str(niv), 0.0)) for x in m_poster_niv)
+            kn = len(plist) * niv
+            vn = sum(float(x["vinster_alla"].get(str(niv), 0.0)) for x in plist)
             pn = (vn / kn * 100.0) if kn > 0 else 0.0
-            if pn > basta_pct:
+            if kn > 0 and (pn > basta_pct + 0.05 or (abs(pn - basta_pct) <= 0.05 and niv == prov_budget)):
                 basta_pct = pn
                 basta_niv = niv
                 basta_tot_k = kn
+                basta_tot_net = vn - kn
+
         opt_st = "background-color:#d4edda; color:#155724; font-weight:bold;" if basta_pct >= 100.0 else ("background-color:#f8d7da; color:#721c24;" if basta_tot_k > 0 else "background-color:#f0f2f6; color:#333;")
-        opt_tx = f"{basta_niv:,} kr/omg -> {basta_pct:.0f} kr/100-lapp<br>(Tot insats: {basta_tot_k:,} kr)".replace(",", " ") if basta_tot_k > 0 else "-"
+        if basta_tot_k > 0:
+            samma_mark = " ✅ (Vald)" if basta_niv == prov_budget else ""
+            opt_tx = (
+                f"<b>{basta_niv:,} kr/omg</b>{samma_mark} → {basta_pct:.1f}% ({basta_pct:.0f} kr)<br>"
+                f"<span style='font-size:11px;'>Netto: {basta_tot_net:+,.0f} kr (Insats: {basta_tot_k:,} kr)</span>"
+            ).replace(",", " ")
+        else:
+            opt_tx = "-"
 
         m_html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
         m_html += f'<td style="padding:7px; border:1px solid #ddd; {r_st}">{r_tx}</td>'
@@ -886,29 +932,92 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
             if ci < len(plist):
                 it = plist[ci]
                 cst = "background-color:#d4edda; color:#155724; font-weight:bold;" if it["netto"] > 0 else "background-color:#f8d7da; color:#721c24;"
-                m_html += f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}">#{it["omg"]}<br>{it["netto"]:+,.0f} kr</td>'.replace(",", " ")
+                lank_href = f"?spel={spel_namn}&omg={it['omg']}"
+                m_html += (
+                    f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}">'
+                    f'<a href="{lank_href}" target="_self" style="color:inherit; text-decoration:underline; font-weight:bold;" title="Klicka för att öppna omgång #{it["omg"]} ({it["datum"]})">'
+                    f'#{it["omg"]} 🔗</a><br>{it["netto"]:+,.0f} kr</td>'
+                ).replace(",", " ")
             else:
                 m_html += '<td style="padding:6px; border:1px solid #ddd;"></td>'
         m_html += '</tr>'
     m_html += '</tbody></table></div>'
+    st.caption("💡 **Tips:** Klicka på valfritt omgångsnummer (`#3911 🔗`) i tabellen ovan för att öppna den omgången direkt i detaljvyn nedan!")
     st.markdown(m_html, unsafe_allow_html=True)
+    st.divider()
+    st.markdown(f"### 🔍 Detaljgranska omgång från tabellen ({spel_namn})")
+    qp_spel = st.query_params.get("spel")
+    qp_omg = st.query_params.get("omg")
+
+    alla_omg_i_urval = [p for p in urval_p if str(p.get("omg")).isdigit()]
+    if alla_omg_i_urval:
+        omg_nummer_lista = [int(p["omg"]) for p in alla_omg_i_urval]
+        default_granska_idx = 0
+        if qp_spel == spel_namn and qp_omg and str(qp_omg).isdigit() and int(qp_omg) in omg_nummer_lista:
+            default_granska_idx = omg_nummer_lista.index(int(qp_omg))
+
+        vald_granska_omg = st.selectbox(
+            "Välj eller klicka på en omgång i tabellen ovan:",
+            omg_nummer_lista,
+            index=default_granska_idx,
+            format_func=lambda nr: next(
+                (f"Omgång #{p['omg']} ({str(p.get('datum', ''))[:10]}) – Netto {float(p['vinster'].get(str(prov_budget), 0)) - prov_budget:+,.0f} kr".replace(",", " ")
+                 for p in alla_omg_i_urval if int(p["omg"]) == nr),
+                f"Omgång #{nr}"
+            ),
+            key=f"granska_tab_{spel_namn}"
+        )
+
+        vald_p_obj = next((p for p in alla_omg_i_urval if int(p["omg"]) == int(vald_granska_omg)), None)
+        if vald_p_obj:
+            v_kr = float(vald_p_obj["vinster"].get(str(prov_budget), 0.0))
+            n_kr = v_kr - prov_budget
+            d_txt = str(vald_p_obj.get("datum", ""))[:10]
+            msg_det = (
+                f"**{spel_namn} Omgång #{vald_granska_omg} ({d_txt})** | "
+                f"Insats: **{prov_budget:,} kr** | Vinst: **{v_kr:,.0f} kr** | "
+                f"Netto: **{n_kr:+,.0f} kr** (**{n_kr / ant_andelar:+,.0f} kr per andel**)"
+            ).replace(",", " ")
+            if n_kr > 0:
+                st.success("🟢 " + msg_det)
+            else:
+                st.error("🔴 " + msg_det)
+
+            if st.button(f"📡 Hämta matcher, facit & utdelning för {spel_namn} #{vald_granska_omg}", key=f"btn_det_{spel_namn}"):
+                _, m_inf_d, _, akt_d, utd_d = hamta_kupong_och_resultat(spel_namn, int(vald_granska_omg))
+                if m_inf_d:
+                    if cfg_sp["matcher"] == 13:
+                        st.info(
+                            f"💵 **Utdelning #{vald_granska_omg}:** "
+                            f"13 rätt: **{utd_d[13]:,.0f} kr** | 12 rätt: **{utd_d[12]:,.0f} kr** | "
+                            f"11 rätt: **{utd_d[11]:,.0f} kr** | 10 rätt: **{utd_d[10]:,.0f} kr**".replace(",", " ")
+                        )
+                    else:
+                        st.info(f"💵 **Utdelning #{vald_granska_omg}:** 8 rätt: **{utd_d[8]:,.0f} kr**".replace(",", " "))
+                    st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Facit": akt_d[i] or "-"} for i, m in enumerate(m_inf_d)])
+                else:
+                    st.warning("Svenska Spels API har inte detaljdata för så här gamla arkivomgångar, men beloppen ovan kommer direkt från vår sparade historikdatabas.")
+
 def visa_live_rattning_flik(spel_namn, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
     antal_m_sp = cfg_sp["matcher"]
-    st.subheader(f"⚽ {spel_namn} – Live-rättning")
+    st.subheader(f"⚽ {spel_namn} – Live-rättning & Simulering")
     sparad_omgang, rader, sparad_mult = las_system_rader(spel_namn)
+    har_inlamnat = len(rader) > 0
 
-    if not rader:
-        st.info(f"Inget bolagssystem är publicerat för veckans {spel_namn} ännu. Återkom före spelstopp!")
-        return
-
-    tot_insats_live = len(rader) * sparad_mult
-    pris_per_andel = tot_insats_live / ant_andelar
-    st.caption(
-        f"Publicerat spel ({spel_namn}): **Omgång {sparad_omgang}** | "
-        f"**{len(rader):,} unika rader × {sparad_mult} kopior = {tot_insats_live:,} kr** "
-        f"(**{pris_per_andel:,.0f} kr per andel** vid {ant_andelar} andelar)".replace(",", " ")
-    )
+    if har_inlamnat:
+        tot_insats_live = len(rader) * sparad_mult
+        pris_per_andel = tot_insats_live / ant_andelar
+        st.caption(
+            f"Publicerat bolagsspel ({spel_namn}): **Omgång {sparad_omgang}** | "
+            f"**{len(rader):,} unika rader × {sparad_mult} kopior = {tot_insats_live:,} kr** "
+            f"(**{pris_per_andel:,.0f} kr per andel** vid {ant_andelar} andelar)".replace(",", " ")
+        )
+    else:
+        st.info(
+            f"ℹ️ Inget skarpt bolagsspel är inlämnat för **{spel_namn}** just nu – "
+            f"men du kan ändå följa live-ställningen, rätta i efterhand eller simulera vad vår reducering hade gett för olika insatser!"
+        )
 
     rattningslage = st.radio(
         "Välj visningsläge:",
@@ -923,7 +1032,7 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
     if rattningslage == "📡 Live-rättning just nu (Realtid)":
         if st.button("🔄 Uppdatera ställning & rätta rader", type="primary", key=f"upd_{spel_namn}"):
             st.rerun()
-        omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, None, reserv_omgang=sparad_omgang)
+        omgang_vis, matcher_info, streck_m_live, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, None, reserv_omgang=sparad_omgang)
     else:
         col_omg, col_btn = st.columns([2, 1])
         with col_omg:
@@ -934,15 +1043,25 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
             st.write("")
             st.write("")
             st.button("📥 Hämta facit", key=f"btn_fac_{spel_namn}")
-        omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, int(vald_omgang))
+        omgang_vis, matcher_info, streck_m_live, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, int(vald_omgang))
 
     if not matcher_info:
         st.warning(f"⚠️ Kunde inte hämta kupongdata för {spel_namn} omgång **{omgang_vis}** från Svenska Spel. Kontrollera att omgångsnumret stämmer!")
         return
 
     tecken_att_ratta = list(aktuella_tecken)
+    sim_belopp = None
     if rattningslage == "🎯 Rätta / Simulera match för match (Steg-för-steg)":
-        antal_avgjorda = st.slider(f"Antal spelade matcher (0 = före avspark, {antal_m_sp} = fulltid)", 0, antal_m_sp, antal_m_sp, key=f"sl_{spel_namn}")
+        col_sl1, col_sl2 = st.columns([2, 1])
+        with col_sl1:
+            antal_avgjorda = st.slider(f"Antal spelade matcher (0 = före avspark, {antal_m_sp} = fulltid)", 0, antal_m_sp, antal_m_sp, key=f"sl_{spel_namn}")
+                        with col_sl2:
+            sim_belopp = st.selectbox(
+                "💰 Om vi skulle spelat för (kr):",
+,
+                index=0 if antal_m_sp == 8 or spel_namn == "Europatipset" else 6,
+                key=f"sim_bel_{spel_namn}"
+            )
         with st.expander("🎛️ Välj tecken match för match (1 / X / 2 / Öppen)", expanded=True):
             manuella_tecken = []
             for idx in range(min(antal_m_sp, len(matcher_info))):
@@ -953,18 +1072,6 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
                 val = st.selectbox(f"Match {idx+1}: {lag_namn}", alternativ, index=default_idx, key=f"m_sim_{spel_namn}_{idx}")
                 manuella_tecken.append(None if val == "Öppen (Kvar)" else val)
             tecken_att_ratta = manuella_tecken
-    rader_arr = np.char.upper(np.char.strip(np.array(rader, dtype=str)))
-    potentiella_ratt = np.zeros(len(rader_arr), dtype=int)
-    antal_oppna = 0
-    for i, tecken in enumerate(tecken_att_ratta):
-        if tecken is None:
-            potentiella_ratt += 1
-            antal_oppna += 1
-        else:
-            potentiella_ratt += (rader_arr[:, i] == tecken)
-
-    max_ratt = int(np.max(potentiella_ratt)) if len(potentiella_ratt) > 0 else 0
-    antal_med_max = int(np.sum(potentiella_ratt == max_ratt)) * sparad_mult if len(potentiella_ratt) > 0 else 0
 
     def _formatera_utdelning(belopp_val):
         if belopp_val > 0:
@@ -972,60 +1079,109 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
         return "Ej fastställd"
 
     if antal_m_sp == 13:
-        k13 = int(np.sum(potentiella_ratt == 13)) * sparad_mult
-        k12 = int(np.sum(potentiella_ratt == 12)) * sparad_mult
-        k11 = int(np.sum(potentiella_ratt == 11)) * sparad_mult
-        k10 = int(np.sum(potentiella_ratt == 10)) * sparad_mult
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("13 rätt", f"{k13:,} st".replace(",", " "))
-        c2.metric("12 rätt", f"{k12:,} st".replace(",", " "))
-        c3.metric("11 rätt", f"{k11:,} st".replace(",", " "))
-        c4.metric("10 rätt", f"{k10:,} st".replace(",", " "))
-
         st.markdown(
-            f"💵 **Utdelning per rad (Omgång {omgang_vis}):** "
+            f"💵 **Utdelning per rad ({spel_namn} Omgång {omgang_vis}):** "
             f"**13 rätt:** {_formatera_utdelning(utdelning[13])} | "
             f"**12 rätt:** {_formatera_utdelning(utdelning[12])} | "
             f"**11 rätt:** {_formatera_utdelning(utdelning[11])} | "
             f"**10 rätt:** {_formatera_utdelning(utdelning[10])}"
         )
-
-        if antal_oppna == 0:
-            st.info(f"🏆 **Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader)*".replace(",", " "))
-        else:
-            st.info(f"🎯 **Just nu som mest möjligt:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
-
-        if antal_oppna == 0 and any(utdelning.values()):
-            tot_v = (k13 * utdelning[13]) + (k12 * utdelning[12]) + (k11 * utdelning[11]) + (k10 * utdelning[10])
-            st.success(f"💰 **Total vinst:** {tot_v:,.0f} kr (**{tot_v / ant_andelar:,.0f} kr per andel**)".replace(",", " "))
     else:
-        k8 = int(np.sum(potentiella_ratt == 8)) * sparad_mult
-        st.metric("8 rätt", f"{k8:,} st".replace(",", " "))
         st.markdown(
-            f"💵 **Utdelning per rad (Omgång {omgang_vis}):** "
+            f"💵 **Utdelning per rad ({spel_namn} Omgång {omgang_vis}):** "
             f"**8 rätt:** {_formatera_utdelning(utdelning[8])}"
         )
 
-        if antal_oppna == 0:
-            st.info(f"🏆 **Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader)*".replace(",", " "))
-        else:
-            st.info(f"🎯 **Just nu som mest möjligt:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
+    if har_inlamnat:
+        rader_arr = np.char.upper(np.char.strip(np.array(rader, dtype=str)))
+        potentiella_ratt = np.zeros(len(rader_arr), dtype=int)
+        antal_oppna = 0
+        for i, tecken in enumerate(tecken_att_ratta):
+            if tecken is None:
+                potentiella_ratt += 1
+                antal_oppna += 1
+            else:
+                potentiella_ratt += (rader_arr[:, i] == tecken)
 
-        if antal_oppna == 0 and utdelning[8] > 0:
-            tot_v = k8 * utdelning[8]
-            st.success(f"💰 **Total vinst:** {tot_v:,.0f} kr (**{tot_v / ant_andelar:,.0f} kr per andel**)".replace(",", " "))
+        max_ratt = int(np.max(potentiella_ratt)) if len(potentiella_ratt) > 0 else 0
+        antal_med_max = int(np.sum(potentiella_ratt == max_ratt)) * sparad_mult if len(potentiella_ratt) > 0 else 0
+
+        if antal_m_sp == 13:
+            k13 = int(np.sum(potentiella_ratt == 13)) * sparad_mult
+            k12 = int(np.sum(potentiella_ratt == 12)) * sparad_mult
+            k11 = int(np.sum(potentiella_ratt == 11)) * sparad_mult
+            k10 = int(np.sum(potentiella_ratt == 10)) * sparad_mult
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("13 rätt", f"{k13:,} st".replace(",", " "))
+            c2.metric("12 rätt", f"{k12:,} st".replace(",", " "))
+            c3.metric("11 rätt", f"{k11:,} st".replace(",", " "))
+            c4.metric("10 rätt", f"{k10:,} st".replace(",", " "))
+
+            if antal_oppna == 0:
+                st.info(f"🏆 **Inlämnat spel – Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader)*".replace(",", " "))
+            else:
+                st.info(f"🎯 **Inlämnat spel – Just nu som mest möjligt:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
+
+            if antal_oppna == 0 and any(utdelning.values()):
+                tot_v = (k13 * utdelning[13]) + (k12 * utdelning[12]) + (k11 * utdelning[11]) + (k10 * utdelning[10])
+                st.success(f"💰 **Inlämnat spel – Total vinst:** {tot_v:,.0f} kr (**{tot_v / ant_andelar:,.0f} kr per andel**)".replace(",", " "))
+        else:
+            k8 = int(np.sum(potentiella_ratt == 8)) * sparad_mult
+            st.metric("8 rätt", f"{k8:,} st".replace(",", " "))
+            if antal_oppna == 0:
+                st.info(f"🏆 **Inlämnat spel – Som mest:** **{max_ratt} rätt** *(på {antal_med_max:,} rader)*".replace(",", " "))
+            else:
+                st.info(f"🎯 **Inlämnat spel – Just nu som mest möjligt:** **{max_ratt} rätt** *(på {antal_med_max:,} rader, {antal_oppna} matcher kvar)*".replace(",", " "))
+            if antal_oppna == 0 and utdelning[8] > 0:
+                tot_v = k8 * utdelning[8]
+                st.success(f"💰 **Inlämnat spel – Total vinst:** {tot_v:,.0f} kr (**{tot_v / ant_andelar:,.0f} kr per andel**)".replace(",", " "))
+
+    if sim_belopp is not None:
+        st.divider()
+        st.markdown(f"### 🔮 Simulering: Vad hade hänt om vi spelat för **{sim_belopp:,} kr**?".replace(",", " "))
+        valda_sim, ev_sim = kor_super_reducering_app(spel_namn, streck_m_live, int(sim_belopp))
+        karta_s = {"1": 0, "X": 1, "2": 2}
+        pot_sim = np.zeros(len(valda_sim), dtype=int)
+        oppna_sim = 0
+        for i, tecken in enumerate(tecken_att_ratta):
+            if tecken is None:
+                pot_sim += 1
+                oppna_sim += 1
+            else:
+                pot_sim += (valda_sim[:, i] == karta_s[tecken])
+
+        max_sim = int(np.max(pot_sim)) if len(pot_sim) > 0 else 0
+        ant_max_sim = int(np.sum(pot_sim == max_sim)) if len(pot_sim) > 0 else 0
+        st.caption(f"Modellens EV på denna kupong: **{ev_sim:.2f}x** | Som mest: **{max_sim} rätt** på {ant_max_sim:,} rader ({oppna_sim} matcher kvar).".replace(",", " "))
+
+        if antal_m_sp == 13:
+            s13, s12, s11, s10 = int(np.sum(pot_sim == 13)), int(np.sum(pot_sim == 12)), int(np.sum(pot_sim == 11)), int(np.sum(pot_sim == 10))
+            sc1, sc2, sc3, sc4 = st.columns(4)
+            sc1.metric("Sim 13 rätt", f"{s13} st")
+            sc2.metric("Sim 12 rätt", f"{s12} st")
+            sc3.metric("Sim 11 rätt", f"{s11} st")
+            sc4.metric("Sim 10 rätt", f"{s10} st")
+            if oppna_sim == 0 and any(utdelning.values()):
+                v_sim = (s13 * utdelning[13]) + (s12 * utdelning[12]) + (s11 * utdelning[11]) + (s10 * utdelning[10])
+                net_sim = v_sim - sim_belopp
+                if net_sim > 0:
+                    st.success(f"💰 **Simulerat utfall ({sim_belopp:,} kr):** Vinst **{v_sim:,.0f} kr** | Netto: **+{net_sim:,.0f} kr** (**{net_sim / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
+                else:
+                    st.warning(f"📉 **Simulerat utfall ({sim_belopp:,} kr):** Vinst **{v_sim:,.0f} kr** | Netto: **{net_sim:+,.0f} kr** (**{net_sim / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
+        else:
+            s8 = int(np.sum(pot_sim == 8))
+            st.metric("Sim 8 rätt", f"{s8} st")
+            if oppna_sim == 0 and utdelning[8] > 0:
+                v_sim = s8 * utdelning[8]
+                net_sim = v_sim - sim_belopp
+                if net_sim > 0:
+                    st.success(f"💰 **Simulerat utfall ({sim_belopp:,} kr):** Vinst **{v_sim:,.0f} kr** | Netto: **+{net_sim:,.0f} kr** (**{net_sim / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
+                else:
+                    st.warning(f"📉 **Simulerat utfall ({sim_belopp:,} kr):** Vinst **{v_sim:,.0f} kr** | Netto: **{net_sim:+,.0f} kr** (**{net_sim / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
 
     st.divider()
     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
 
-    if antal_oppna == antal_m_sp and matcher_info:
-        with st.expander("🔍 Teknisk API-kontroll (om Svenska Spel saknar mål/utfall i svaret)"):
-            try:
-                r_dbg = requests.get(f"{cfg_sp['api']}/{omgang_vis}/result", headers=HEADERS, timeout=8)
-                st.write(f"Resultat-API status: `{r_dbg.status_code}` | Omgång: `{omgang_vis}`")
-                st.json(r_dbg.json())
-            except Exception as exc_dbg:
-                st.write(f"Fel vid API-kontroll: {exc_dbg}")
 def visa_analys_flik(ant_andelar):
     st.subheader("🔍 Analys & Lärdomar – Vad hände på kupongen?")
     st.caption("En enkel genomgång som alla kan läsa – oavsett om systemet satte full pott eller föll på mållinjen.")
@@ -1067,6 +1223,7 @@ def visa_analys_flik(ant_andelar):
         st.warning(f"Inget publicerat system hittades sparat för {analys_spel} omgång {omgang_vis}. Vi analyserar ändå själva kupongresultatet och varför omgången blev som den blev!")
         max_ratt = 0
         basta_rad = None
+
     st.divider()
     if har_system:
         min_vinst_grans = 10 if antal_m_an == 13 else 8
@@ -1109,6 +1266,7 @@ def visa_analys_flik(ant_andelar):
                 f"Vår bästa rad hade **{max_ratt} rätt**, vilket betyder att vi var **{min_vinst_grans - max_ratt} rätt ifrån utdelning** (och {antal_m_an - max_ratt} rätt ifrån full pott). "
                 f"Här nedanför förklarar vi på vanlig svenska vad som hände och varför!".replace(",", " ")
             )
+
     st.markdown("### 📖 Vad hände på kupongen? (Enkel förklaring)")
 
     skrallar = []
@@ -1150,6 +1308,7 @@ def visa_analys_flik(ant_andelar):
         st.markdown("**3. De exakta matcherna som fällde vår bästa rad:**")
         for mm_txt in missade_matcher:
             st.markdown(f"- {mm_txt}")
+
     st.markdown("### 🧠 Varför valde modellen inte exakt den vinnande raden?")
     rader_bas, byten_bas, varde_kvot, lut_fms, lut_sb, s_low, s_high, lp_low, lp_high = ladda_modell_och_grundmatris(analys_spel)
     karta_t = {"1": 0, "X": 1, "2": 2}
@@ -1183,6 +1342,7 @@ def visa_analys_flik(ant_andelar):
         "Ett reduceringssystem vinner inte varje vecka – poängen är att vi **inte spelar bort pengar på favoritomgångar med låg utdelning**, "
         "utan sparar krutet till omgångar med bra spelvärde där en enda fullträff betalar tillbaka många gånger om."
     )
+
 def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
     cfg = SPEL_KONFIG[spel_namn]
     detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
@@ -1425,6 +1585,7 @@ def visa_torrspel_flik(ant_andelar):
     ev_diff_lista = []
     rad_likhet_lista = []
     antal_avgjorda_omg = 0
+
     for p in poster_for_spel:
         omg_nr = int(p["omgang"])
         n5 = p.get("nivaer", {}).get(str(valt_belopp))
@@ -1488,6 +1649,7 @@ def visa_torrspel_flik(ant_andelar):
             "Resultat (2h före)": v2_str,
             "Resultat (5m före)": v5_str,
         })
+
     m_c1, m_c2, m_c3, m_c4 = st.columns(4)
     m_c1.metric("Sparade omgångar", f"{len(samlade_rader_tabell)} st ({antal_avgjorda_omg} klara)")
     m_c2.metric(
@@ -1528,6 +1690,7 @@ def visa_torrspel_flik(ant_andelar):
         st.info("ℹ️ Bakgrundsmotorn samlar nu automatiskt ihop både **2h före** och **5 min före** för varje omgång. Så fort minst 3 omgångar har båda mätpunkterna visas automatisk rekommendation här!")
 
     st.table(samlade_rader_tabell)
+
     st.divider()
     st.markdown("### 🔍 Detaljgranska en enskild omgång & ladda ner rader")
     omg_alternativ = [f"Omgång #{p['omgang']} ({p['spelstopp']})" for p in poster_for_spel]
@@ -1589,6 +1752,7 @@ def visa_torrspel_flik(ant_andelar):
         mime="text/plain"
     )
     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Tecken": aktuella_tecken[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
+
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
 col_top1, col_top2 = st.columns([2, 1])
 with col_top1:
@@ -1645,6 +1809,7 @@ with flik_torrspel:
 
 with flik_analys:
     visa_analys_flik(antal_andelar)
+
 with flik_kal:
     st.subheader("⏰ Kommande spelstopp & Larm till mobilen (iPhone / Android / Outlook)")
     st.info(
@@ -1690,6 +1855,7 @@ with flik_kal:
         )
     else:
         st.caption("Inga kommande omgångar ligger ute hos Svenska Spel just nu – återkom när nästa kupong släpps.")
+
     st.divider()
     st.subheader("📅 Historisk Spelkalender – Stryktipset, Europatipset & Topptipset")
 
@@ -1742,6 +1908,7 @@ with flik_kal:
                 st.success("🟢 " + rad_msg)
             else:
                 st.error("🔴 " + rad_msg)
+
 with flik_stryk_tab:
     visa_aterbetalning_och_tabell("Stryktipset", ladda_cache(), antal_andelar)
 
@@ -1750,6 +1917,7 @@ with flik_europa_tab:
 
 with flik_topp_tab:
     visa_aterbetalning_och_tabell("Topptipset", ladda_cache(), antal_andelar)
+
 with flik_faq:
     st.header("❓ Vanliga frågor (FAQ) & Så funkar vårt bolagsspel")
     st.link_button(f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans", LAG_LANK, type="primary")
@@ -1767,6 +1935,7 @@ with flik_faq:
             f"   * **Vid 🔴 Rött ljus (Vila):** De omgångar vi står över öppnas inget spel och **0 kr** dras från ditt konto.\n"
             f"   * **Ingen bindningstid:** Du kan pausa eller stänga av din stående andel med ett enda klick när som helst."
         )
+
     with st.expander("🔁 Varför spelar vi ibland ett 100-kronorssystem flera gånger (t.ex. 50 kopior) istället för ett stort 5 000-kronorssystem?"):
         st.markdown(
             "* **Vi behåller de allra vassaste guldraderna:** Vår historik visar att ett koncentrerat system på **100 rader** har allra högst träffvärde och återbetalning (t.ex. **283,4 %** på Europatipset vid Grönt ljus). Om man istället köper 5 000 olika rader tvingas systemet plocka med 4 900 svagare rader som drar ner återbetalningen.\n"
@@ -1781,6 +1950,7 @@ with flik_faq:
             "2. **Hittar undervärderade skrällar:** Jämför Svenska Folkets streckprocent med verklig historisk träffprocent för att hitta matcher där spelarna har överskattat favoriten.\n"
             "3. **Sprider raderna smart:** Ser till att våra rader täcker så många olika matchutfall som möjligt för varje satsad krona."
         )
+
     with st.expander("💰 Vad betyder Återbetalning (%) och kronor tillbaka per satsad 100-lapp?"):
         st.markdown(
             "* **100 % återbetalning** betyder att vi får tillbaka exakt lika mycket som vi satsade (100 kr tillbaka per satsad 100-lapp).\n"
@@ -1804,6 +1974,7 @@ with flik_faq:
             "* **Rakt av på antalet andelar:** Om ett system kostar 2 200 kr och delas på 10 andelar betalar du **220 kr** och äger exakt **10 %** av alla rader och vinster.\n"
             "* **Automatisk utbetalning:** Allt sköts via Svenska Spel Tillsammans – vinner systemet betalas din andel av vinsten ut direkt till ditt eget konto hos Svenska Spel utan krångel."
         )
+
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
@@ -1834,6 +2005,7 @@ with flik_admin:
 
             ar_guld_nu = date.today().month in cfg_adm["guld_manader"]
             ska_spelas_nu = (snitt_ev_nu >= cfg_adm["ev_grans"]) or (ar_guld_nu and snitt_ev_nu >= 1.00)
+
         st.subheader(f"🚦 Rekommendation för {admin_spel} Omgång {omgang_nu}")
         tillat_skapande = True
 
@@ -1849,6 +2021,7 @@ with flik_admin:
                 f"Enligt historiken ger den här typen av omgångar förlust över tid – vi rekommenderar starkt att **VILA**!"
             )
             tillat_skapande = st.checkbox("⚠️ Jag förstår varningen men vill ändå låsa upp och skapa filen manuellt (t.ex. för önskespel)")
+
         if tillat_skapande:
             if st.button("⚙️ Generera skarpt system & ladda ner .txt-fil(er)", type="primary"):
                 tecken_map = np.array(["1", "X", "2"])
@@ -1871,6 +2044,7 @@ with flik_admin:
                         "text/plain",
                         key=f"dl_skarp_{admin_spel}_{del_nr}"
                     )
+
         st.divider()
         st.subheader("📊 Automatisk bakgrundsinsamling & Torrspel (2h före + 5 min före spelstopp)")
         st.info(
@@ -1893,6 +2067,7 @@ with flik_admin:
                 st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel & Tidsanalys'!")
         with col_btn2:
             filter_bev_spel = st.selectbox("Visa historik för spelform:", ["Alla spel", "Stryktipset", "Europatipset", "Topptipset"], key="filt_bev")
+
         bev_historik = las_bevakningshistorik()
         if bev_historik:
             omg_grupper = {}
@@ -1940,6 +2115,7 @@ with flik_admin:
                     file_name=f"Andelstravet_Spelfördelning_{date.today().isoformat()}.json",
                     mime="application/json"
                 )
+
             visade_poster = bev_historik if filter_bev_spel == "Alla spel" else [x for x in bev_historik if x["spel"] == filter_bev_spel]
             tabell_visning = [
                 {
@@ -1971,6 +2147,7 @@ with flik_admin:
                     ])
         else:
             st.caption("Inga mätningar sparade ännu. Bakgrundstråden sparar automatiskt så fort något spel är inom 24 timmar före spelstopp (eller klicka på knappen ovan för att testa direkt).")
+
         st.divider()
         if st.button(f"🗑️ Rensa publicerat {admin_spel}-spel från Live-rättningen"):
             fil_sp = cfg_adm["sparad_json"]
@@ -1980,3 +2157,4 @@ with flik_admin:
             st.rerun()
     elif losen != "":
         st.error("Fel lösenord")
+
