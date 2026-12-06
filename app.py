@@ -20,7 +20,7 @@ st.set_page_config(
 SV_TZ = ZoneInfo("Europe/Stockholm")
 ADMIN_LOSENORD = "SifferboStryktipset"
 LAG_NAMN = "Andelstravet"
-LAG_LANK = "https://svenskaspel.se"
+LAG_LANK = "https://spela.svenskaspel.se/spela-tillsammans/lag/230752-andelstravet"
 CACHE_FIL = "app_historik_cache.json"
 BEVAKNING_FIL = "spelfördelning_historik.json"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
@@ -584,13 +584,18 @@ def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     budget_map = {"Stryktipset": b_stryk, "Europatipset": b_europa, "Topptipset": b_topp}
     kort_namn = {"Stryktipset": "Stryk", "Europatipset": "Europa", "Topptipset": "Topp"}
     datum_dict = {}
+    max_giltigt_datum = date.today().isoformat()
 
     for spel, b_val in budget_map.items():
         if b_val <= 0 or spel not in cache_data:
             continue
         for post in cache_data[spel].get("poster", []):
-            d_str = str(post.get("datum", ""))
-            if len(d_str) != 10:
+            d_str = str(post.get("datum", "")).strip()
+            if len(d_str) != 10 or not d_str.startswith("20") or d_str > max_giltigt_datum:
+                continue
+            try:
+                date.fromisoformat(d_str)
+            except ValueError:
                 continue
             vinst = float(post["vinster"].get(str(b_val), 0.0))
             netto = vinst - b_val
@@ -657,6 +662,64 @@ def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     )
 
     return html, datum_dict, nedladdning_html
+
+
+def hamta_kommande_spelstopp_och_ics(larm_minuter_lista):
+    kommande = []
+    nu_sv = datetime.now(SV_TZ)
+    for spel_namn in ("Stryktipset", "Europatipset", "Topptipset"):
+        try:
+            omg, matcher_info, _, _, _, stopp_dt = hamta_kupong_och_resultat(
+                spel_namn, None, returnera_spelstopp=True
+            )
+            if matcher_info and stopp_dt is not None and stopp_dt > nu_sv:
+                kommande.append({
+                    "Spel": spel_namn,
+                    "Omgång": f"#{omg}",
+                    "Spelstopp": stopp_dt.strftime("%Y-%m-%d %H:%M"),
+                    "Tid kvar": f"{int((stopp_dt - nu_sv).total_seconds() // 3600)} h {int(((stopp_dt - nu_sv).total_seconds() % 3600) // 60)} min",
+                    "dt": stopp_dt,
+                    "omg_nr": omg
+                })
+        except Exception:
+            continue
+
+    kommande.sort(key=lambda x: x["dt"])
+    ics_rader = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Andelstravet//Bolagsspel//SV",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH"
+    ]
+    nu_utc = datetime.now(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")
+
+    for ev in kommande:
+        start_utc = ev["dt"].astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")
+        slut_utc = (ev["dt"] + timedelta(minutes=15)).astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")
+        uid = f"andelstravet-{ev['Spel'].lower()}-{ev['omg_nr']}@svenskaspel"
+        ics_rader.extend([
+            "BEGIN:VEVENT",
+            f"UID:{uid}",
+            f"DTSTAMP:{nu_utc}",
+            f"DTSTART:{start_utc}",
+            f"DTEND:{slut_utc}",
+            f"SUMMARY:⚽ Spelstopp {ev['Spel']} {ev['Omgång']} ({LAG_NAMN})",
+            f"DESCRIPTION:Dags att lämna in systemet / köpa andel i {LAG_NAMN}!\\nÖppna laget: {LAG_LANK}",
+            f"URL:{LAG_LANK}"
+        ])
+        for larm_min in larm_minuter_lista:
+            ics_rader.extend([
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                f"DESCRIPTION:⏰ {larm_min} min kvar till spelstopp för {ev['Spel']} {ev['Omgång']} ({LAG_NAMN})!",
+                f"TRIGGER:-PT{int(larm_min)}M",
+                "END:VALARM"
+            ])
+        ics_rader.append("END:VEVENT")
+
+    ics_rader.append("END:VCALENDAR")
+    return kommande, "\r\n".join(ics_rader)
 def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
     st.subheader(f"🎮 {spel_namn} – Återbetalning, Prognos & Månadstabell")
@@ -1076,12 +1139,63 @@ with flik_topp_live:
 with flik_analys:
     visa_analys_flik(antal_andelar)
 with flik_kal:
-    st.subheader("📅 Gemensam Spelkalender – Stryktipset, Europatipset & Topptipset")
-    st.info("Här ser du alla spel samlade dag för dag (datum 1–31 till vänster). Om minst ett av spelen gick med vinst den dagen är rutan grön. Skriv in eller välj valfritt historiskt datum nedan (t.ex. 2022-11-17) för att se detaljerna!")
+    st.subheader("⏰ Kommande spelstopp & Larm till mobilen (iPhone / Android / Outlook)")
+    st.info(
+        "Ladda ner kalenderfilen (`.ics`) här nedan så läggs kommande spelstopp för **Stryktipset, Europatipset och Topptipset** "
+        "in direkt i din kalender med automatiska larm – så varken andelsköpare missar att köpa eller spelläggaren glömmer att lämna in!"
+    )
+
+    larm_val = st.multiselect(
+        "Välj när påminnelselarmet ska ringa före spelstopp:",
+        [
+            "24 timmar före (1440 min)",
+            "3 timmar före (180 min)",
+            "2 timmar före (120 min)",
+            "1 timme före (60 min – Perfekt för inlämning)",
+            "30 minuter före (30 min – Sista chansen)",
+            "15 minuter före (15 min)"
+        ],
+        default=[
+            "2 timmar före (120 min)",
+            "1 timme före (60 min – Perfekt för inlämning)",
+            "30 minuter före (30 min – Sista chansen)"
+        ]
+    )
+    larm_minuter = [int(x.split("(")[1].split(" ")[0]) for x in larm_val]
+
+    kommande_lista, ics_text = hamta_kommande_spelstopp_och_ics(larm_minuter)
+    if kommande_lista:
+        st.table([
+            {
+                "Spel": k["Spel"],
+                "Omgång": k["Omgång"],
+                "Spelstopp": k["Spelstopp"],
+                "Tid kvar": k["Tid kvar"]
+            }
+            for k in kommande_lista
+        ])
+        st.download_button(
+            "📲 Ladda ner kommande omgångar & larm till kalendern (.ics)",
+            data=ics_text,
+            file_name="Andelstravet_Kommande_Spelstopp.ics",
+            mime="text/calendar",
+            type="primary"
+        )
+    else:
+        st.caption("Inga kommande omgångar ligger ute hos Svenska Spel just nu – återkom när nästa kupong släpps.")
+
+    st.divider()
+    st.subheader("📅 Historisk Spelkalender – Stryktipset, Europatipset & Topptipset")
 
     cache_obj = ladda_cache()
+    max_ar_str = str(date.today().year)
     tillgangliga_ar = sorted(
-        {str(p.get("datum", ""))[:4] for s in cache_obj.values() for p in s.get("poster", []) if len(str(p.get("datum", ""))) >= 4},
+        {
+            str(p.get("datum", ""))[:4]
+            for s in cache_obj.values()
+            for p in s.get("poster", [])
+            if len(str(p.get("datum", ""))) >= 4 and "2000" <= str(p.get("datum", ""))[:4] <= max_ar_str
+        },
         reverse=True
     )
     period_val = ["Senaste 12 månaderna"] + tillgangliga_ar
@@ -1098,9 +1212,9 @@ with flik_kal:
 
     kal_html, datum_map, dl_html = bygg_datum_och_kalender(cache_obj, kal_period, kal_stryk, kal_europa, kal_topp)
     st.download_button(
-        "📥 Ladda ner färgkodad kalender till mobilen (.html)",
+        "📥 Ladda ner historisk spelkalender (.html)",
         data=dl_html,
-        file_name=f"Andelstravet_Spelkalender_{kal_period.replace(' ', '_')}.html",
+        file_name=f"Andelstravet_Historik_{kal_period.replace(' ', '_')}.html",
         mime="text/html"
     )
     st.markdown(kal_html, unsafe_allow_html=True)
