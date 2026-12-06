@@ -337,32 +337,30 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     cfg = SPEL_KONFIG[spel_namn]
     antal_m = cfg["matcher"]
     api_bas = cfg["api"]
-    if spel_namn == "Topptipset" and (omgang_nr is not None or (reserv_omgang is not None and str(reserv_omgang).isdigit())):
-        api_bas = "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws"
+    detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else api_bas
 
-    url = api_bas if omgang_nr is None else f"{api_bas}/{omgang_nr}"
-    resp = requests.get(url, headers=HEADERS, timeout=10)
-    data = resp.json()
-
-    if "draws" in data:
-        if len(data["draws"]) > 0:
+    draw = {}
+    if omgang_nr is not None and str(omgang_nr).isdigit():
+        resp = requests.get(f"{detalj_bas}/{omgang_nr}", headers=HEADERS, timeout=10)
+        if resp.status_code == 200:
+            draw = resp.json().get("draw", {})
+    else:
+        resp = requests.get(api_bas, headers=HEADERS, timeout=10)
+        data = resp.json() if resp.status_code == 200 else {}
+        if data.get("draws"):
             draw = data["draws"][0]
         elif reserv_omgang is not None and str(reserv_omgang).isdigit():
-            r_backup = requests.get(f"{api_bas}/{reserv_omgang}", headers=HEADERS, timeout=10)
-            draw = r_backup.json().get("draw", {})
-        else:
-            res_list_url = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws/results") if spel_namn == "Topptipset" else f"{api_bas}/results"
-            r_res_lista = requests.get(res_list_url, headers=HEADERS, timeout=10)
+            r_backup = requests.get(f"{detalj_bas}/{reserv_omgang}", headers=HEADERS, timeout=10)
+            if r_backup.status_code == 200:
+                draw = r_backup.json().get("draw", {})
+        if not draw:
+            r_res_lista = requests.get(f"{detalj_bas}/results", headers=HEADERS, timeout=10)
             res_draws = r_res_lista.json().get("results", []) if r_res_lista.status_code == 200 else []
             if res_draws:
                 senaste_nr = res_draws[0].get("drawNumber")
-                detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else api_bas
                 r_backup = requests.get(f"{detalj_bas}/{senaste_nr}", headers=HEADERS, timeout=10)
-                draw = r_backup.json().get("draw", {})
-            else:
-                draw = {}
-    else:
-        draw = data.get("draw", {})
+                if r_backup.status_code == 200:
+                    draw = r_backup.json().get("draw", {})
 
     omgang = draw.get("drawNumber", omgang_nr or (reserv_omgang if str(reserv_omgang).isdigit() else None) or "Okänd")
     spelstopp_dt = tolka_spelstopp(draw.get("closeTime") or draw.get("regCloseTime"))
@@ -373,8 +371,7 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     facit_stallning = {}
 
     try:
-        res_bas = "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws" if spel_namn == "Topptipset" else api_bas
-        r_res = requests.get(f"{res_bas}/{omgang}/result", headers=HEADERS, timeout=10)
+        r_res = requests.get(f"{detalj_bas}/{omgang}/result", headers=HEADERS, timeout=10)
         if r_res.status_code == 200:
             res_json = r_res.json()
             res_data = res_json.get("result", res_json) if isinstance(res_json, dict) else {}
@@ -930,7 +927,8 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
     else:
         col_omg, col_btn = st.columns([2, 1])
         with col_omg:
-            default_omg_live = int(sparad_omgang) if str(sparad_omgang).isdigit() else 3500
+            default_karta = {"Stryktipset": 2950, "Europatipset": 2720, "Topptipset": 4482}
+            default_omg_live = int(sparad_omgang) if str(sparad_omgang).isdigit() else default_karta[spel_namn]
             vald_omgang = st.number_input("Omgångsnummer:", value=default_omg_live, step=1, key=f"omg_in_{spel_namn}")
         with col_btn:
             st.write("")
@@ -1040,7 +1038,8 @@ def visa_analys_flik(ant_andelar):
     sp_omg, rader_sp, mult_sp = las_system_rader(analys_spel)
 
     with col_an2:
-        default_omg = int(sp_omg) if str(sp_omg).isdigit() else 3500
+        default_karta_an = {"Stryktipset": 2950, "Europatipset": 2720, "Topptipset": 4482}
+        default_omg = int(sp_omg) if str(sp_omg).isdigit() else default_karta_an[analys_spel]
         analys_omg = st.number_input("Omgångsnummer:", value=default_omg, step=1, key="an_omg")
 
     omgang_vis, matcher_info, streck_m, aktuella_tecken, utdelning = hamta_kupong_och_resultat(analys_spel, int(analys_omg))
@@ -1224,7 +1223,6 @@ def visa_torrspel_flik(ant_andelar):
     ev_diff_lista = []
     rad_likhet_lista = []
     antal_avgjorda_omg = 0
-
     for p in poster_for_spel:
         omg_nr = int(p["omgang"])
         n5 = p.get("nivaer", {}).get(str(valt_belopp))
@@ -1576,7 +1574,6 @@ with flik_faq:
             "2. **Hittar undervärderade skrällar:** Jämför Svenska Folkets streckprocent med verklig historisk träffprocent för att hitta matcher där spelarna har överskattat favoriten.\n"
             "3. **Sprider raderna smart:** Ser till att våra rader täcker så många olika matchutfall som möjligt för varje satsad krona."
         )
-
     with st.expander("💰 Vad betyder Återbetalning (%) och kronor tillbaka per satsad 100-lapp?"):
         st.markdown(
             "* **100 % återbetalning** betyder att vi får tillbaka exakt lika mycket som vi satsade (100 kr tillbaka per satsad 100-lapp).\n"
@@ -1600,7 +1597,6 @@ with flik_faq:
             "* **Rakt av på antalet andelar:** Om ett system kostar 2 200 kr och delas på 10 andelar betalar du **220 kr** och äger exakt **10 %** av alla rader och vinster.\n"
             "* **Automatisk utbetalning:** Allt sköts via Svenska Spel Tillsammans – vinner systemet betalas din andel av vinsten ut direkt till ditt eget konto hos Svenska Spel utan krångel."
         )
-
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
@@ -1631,7 +1627,6 @@ with flik_admin:
 
             ar_guld_nu = date.today().month in cfg_adm["guld_manader"]
             ska_spelas_nu = (snitt_ev_nu >= cfg_adm["ev_grans"]) or (ar_guld_nu and snitt_ev_nu >= 1.00)
-
         st.subheader(f"🚦 Rekommendation för {admin_spel} Omgång {omgang_nu}")
         tillat_skapande = True
 
@@ -1647,7 +1642,6 @@ with flik_admin:
                 f"Enligt historiken ger den här typen av omgångar förlust över tid – vi rekommenderar starkt att **VILA**!"
             )
             tillat_skapande = st.checkbox("⚠️ Jag förstår varningen men vill ändå låsa upp och skapa filen manuellt (t.ex. för önskespel)")
-
         if tillat_skapande:
             if st.button("⚙️ Generera skarpt system & ladda ner .txt-fil(er)", type="primary"):
                 tecken_map = np.array(["1", "X", "2"])
@@ -1670,7 +1664,6 @@ with flik_admin:
                         "text/plain",
                         key=f"dl_skarp_{admin_spel}_{del_nr}"
                     )
-
         st.divider()
         st.subheader("📊 Automatisk bakgrundsinsamling & Torrspel (2h före + 5 min före spelstopp)")
         st.info(
@@ -1693,7 +1686,6 @@ with flik_admin:
                 st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel & Tidsanalys'!")
         with col_btn2:
             filter_bev_spel = st.selectbox("Visa historik för spelform:", ["Alla spel", "Stryktipset", "Europatipset", "Topptipset"], key="filt_bev")
-
         bev_historik = las_bevakningshistorik()
         if bev_historik:
             omg_grupper = {}
@@ -1741,7 +1733,6 @@ with flik_admin:
                     file_name=f"Andelstravet_Spelfördelning_{date.today().isoformat()}.json",
                     mime="application/json"
                 )
-
             visade_poster = bev_historik if filter_bev_spel == "Alla spel" else [x for x in bev_historik if x["spel"] == filter_bev_spel]
             tabell_visning = [
                 {
@@ -1783,4 +1774,3 @@ with flik_admin:
             st.rerun()
     elif losen != "":
         st.error("Fel lösenord")
-
