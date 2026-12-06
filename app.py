@@ -23,6 +23,8 @@ LAG_NAMN = "Andelstravet"
 LAG_LANK = "https://spela.svenskaspel.se/spela-tillsammans/lag/230752-andelstravet"
 CACHE_FIL = "app_historik_cache.json"
 BEVAKNING_FIL = "spelfördelning_historik.json"
+TORRSPEL_FIL = "torrspel_historik.json"
+TORRSPEL_NIVAER = [100, 300, 500, 1000, 2200, 3000, 5000]
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 MAX_RADER_PER_FIL = 2200
 BEVAKNING_LAS = threading.Lock()
@@ -110,7 +112,6 @@ def ladda_modell_och_grundmatris(spel_namn):
         frekv_1x2, frekv_fms = {}, {}
         lut_sb = np.zeros((45, dim), dtype=bool)
         ssum_bra, logp_bra = [], []
-
         for row in ws.iter_rows(min_row=2, values_only=True):
             if not row or len(row) < 9:
                 continue
@@ -472,6 +473,77 @@ def spara_bevakningspost(post):
             with open(BEVAKNING_FIL, "w", encoding="utf-8") as f:
                 json.dump(lista, f, ensure_ascii=False, indent=2)
 
+def las_torrspel_historik():
+    with BEVAKNING_LAS:
+        if os.path.exists(TORRSPEL_FIL):
+            try:
+                with open(TORRSPEL_FIL, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return {}
+        return {}
+
+def skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="5min_fore"):
+    cfg = SPEL_KONFIG[spel_namn]
+    nyckel = f"{spel_namn}_{omgang_nu}"
+    befintliga = las_torrspel_historik()
+    bef_post = befintliga.get(nyckel, {})
+
+    if not tvinga and tidpunkt_etikett == "2h_fore" and "nivaer_2h" in bef_post:
+        return bef_post
+    if not tvinga and tidpunkt_etikett == "5min_fore" and bef_post.get("klar_5min"):
+        return bef_post
+
+    nu_sv = datetime.now(SV_TZ)
+    tecken_map = np.array(["1", "X", "2"])
+    system_per_niva = {}
+
+    for belopp in TORRSPEL_NIVAER:
+        valda_unika, snitt_ev = kor_super_reducering_app(spel_namn, streck_nu, int(belopp))
+        rader_str = ["".join(r) for r in tecken_map[valda_unika]]
+        system_per_niva[str(belopp)] = {
+            "ev": round(float(snitt_ev), 3),
+            "rader": rader_str
+        }
+
+    _, snitt_ev_std = kor_super_reducering_app(spel_namn, streck_nu, cfg["default_budget"])
+    ar_guld = nu_sv.month in cfg["guld_manader"]
+    ska_spelas = (snitt_ev_std >= cfg["ev_grans"]) or (ar_guld and snitt_ev_std >= 1.00)
+
+    post = dict(bef_post)
+    post["spel"] = spel_namn
+    post["omgang"] = omgang_nu
+    post["spelstopp"] = spelstopp_dt.strftime("%Y-%m-%d %H:%M") if spelstopp_dt else post.get("spelstopp", "Okänd")
+
+    if tidpunkt_etikett == "2h_fore":
+        post["skapad_2h"] = nu_sv.strftime("%Y-%m-%d %H:%M")
+        post["rekommendation_2h"] = "GRÖNT LJUS" if ska_spelas else "VILA"
+        post["ev_standard_2h"] = round(float(snitt_ev_std), 3)
+        post["nivaer_2h"] = system_per_niva
+        if "nivaer" not in post:
+            post["skapad"] = post["skapad_2h"]
+            post["rekommendation"] = post["rekommendation_2h"]
+            post["ev_standard"] = post["ev_standard_2h"]
+            post["nivaer"] = system_per_niva
+    else:
+        post["skapad"] = nu_sv.strftime("%Y-%m-%d %H:%M")
+        post["rekommendation"] = "GRÖNT LJUS" if ska_spelas else "VILA"
+        post["ev_standard"] = round(float(snitt_ev_std), 3)
+        post["nivaer"] = system_per_niva
+        post["klar_5min"] = True
+
+    with BEVAKNING_LAS:
+        data = {}
+        if os.path.exists(TORRSPEL_FIL):
+            try:
+                with open(TORRSPEL_FIL, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                data = {}
+        data[nyckel] = post
+        with open(TORRSPEL_FIL, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+    return post
 def kor_en_bevakningskontroll():
     nu_sv = datetime.now(SV_TZ)
     for spel_namn, cfg in SPEL_KONFIG.items():
@@ -485,6 +557,12 @@ def kor_en_bevakningskontroll():
             kvar_min = int(kvar_sek // 60)
             if kvar_sek <= 0 or kvar_min > 24 * 60:
                 continue
+
+            if 105 <= kvar_min <= 135:
+                skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="2h_fore")
+
+            if 0 <= kvar_min <= 10:
+                skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="5min_fore")
 
             intervall_min, fas_txt = berakna_schema_intervall_min(kvar_min)
             historik = las_bevakningshistorik()
@@ -662,8 +740,6 @@ def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     )
 
     return html, datum_dict, nedladdning_html
-
-
 def hamta_kommande_spelstopp_och_ics(larm_minuter_lista):
     kommande = []
     nu_sv = datetime.now(SV_TZ)
@@ -1092,6 +1168,211 @@ def visa_analys_flik(ant_andelar):
         "Ett reduceringssystem vinner inte varje vecka – poängen är att vi **inte spelar bort pengar på favoritomgångar med låg utdelning**, "
         "utan sparar krutet till omgångar med bra spelvärde där en enda fullträff betalar tillbaka många gånger om."
     )
+def visa_torrspel_flik(ant_andelar):
+    st.subheader("🧪 Torrspel & Tidsanalys (2 timmar före vs 5 min före spelstopp)")
+    st.caption(
+        "Här samlas alla automatiska torrspel över samtliga omgångar ihop automatiskt – så du ser både total avkastning över tid "
+        "och om det lönar sig att vänta till 5 minuter före spelstopp jämfört med att lämna in 2 timmar före."
+    )
+
+    torr_data = las_torrspel_historik()
+    if not torr_data:
+        st.info("Inga torrspel är sparade ännu. De skapas automatiskt 2 timmar före och 5 minuter före nästa spelstopp (eller via knappen under Spelläggare).")
+        return
+
+    c_t1, c_t2 = st.columns(2)
+    with c_t1:
+        valt_spel_t = st.selectbox("1. Välj spelform:", ["Stryktipset", "Europatipset", "Topptipset"], key="torr_spel")
+    poster_for_spel = sorted(
+        [v for v in torr_data.values() if v.get("spel") == valt_spel_t],
+        key=lambda x: int(x["omgang"]) if str(x["omgang"]).isdigit() else 0,
+        reverse=True
+    )
+    if not poster_for_spel:
+        st.info(f"Inga torrspel sparade för {valt_spel_t} ännu.")
+        return
+
+    with c_t2:
+        tillg_belopp = sorted({int(k) for p in poster_for_spel for k in p.get("nivaer", {}).keys()} or set(TORRSPEL_NIVAER))
+        def_b = SPEL_KONFIG[valt_spel_t]["default_budget"]
+        def_i = tillg_belopp.index(def_b) if def_b in tillg_belopp else 0
+        valt_belopp = st.selectbox("2. Välj spelbelopp (kr):", tillg_belopp, index=def_i, key="torr_belopp")
+
+    st.markdown("### 📊 Samlad totalstatistik över alla sparade omgångar")
+    cfg_t = SPEL_KONFIG[valt_spel_t]
+    antal_m_t = cfg_t["matcher"]
+
+    samlade_rader_tabell = []
+    tot_ins_5m = tot_vinst_5m = 0.0
+    tot_ins_2h = tot_vinst_2h = 0.0
+    ev_diff_lista = []
+    rad_likhet_lista = []
+    antal_avgjorda_omg = 0
+
+    for p in poster_for_spel:
+        omg_nr = int(p["omgang"])
+        n5 = p.get("nivaer", {}).get(str(valt_belopp))
+        n2 = p.get("nivaer_2h", {}).get(str(valt_belopp))
+        if not n5:
+            continue
+
+        ev5 = float(n5["ev"])
+        ev2 = float(n2["ev"]) if n2 else None
+        if ev2 is not None:
+            ev_diff_lista.append(ev5 - ev2)
+            set5, set2 = set(n5["rader"]), set(n2["rader"])
+            likhet_pct = (len(set5 & set2) / max(len(set5), 1)) * 100.0
+            rad_likhet_lista.append(likhet_pct)
+        else:
+            likhet_pct = None
+
+        _, _, _, akt_t, utd = hamta_kupong_och_resultat(valt_spel_t, omg_nr)
+        klara = sum(1 for t in akt_t if t in ("1", "X", "2"))
+
+        v5_str = v2_str = "⏳ Pågår"
+        max5 = max2 = "-"
+        if klara == antal_m_t:
+            antal_avgjorda_omg += 1
+            facit_a = np.array(akt_t, dtype=str)
+
+            arr5 = np.array([list(r) for r in n5["rader"]], dtype=str)
+            tr5 = np.sum(arr5 == facit_a, axis=1)
+            max5 = f"{int(np.max(tr5))} rätt"
+            if antal_m_t == 13:
+                v5 = sum(int(np.sum(tr5 == k)) * utd[k] for k in (13, 12, 11, 10))
+            else:
+                v5 = int(np.sum(tr5 == 8)) * utd[8]
+            tot_ins_5m += valt_belopp
+            tot_vinst_5m += v5
+            v5_str = f"{v5:,.0f} kr ({v5 - valt_belopp:+,.0f} kr)".replace(",", " ")
+
+            if n2:
+                arr2 = np.array([list(r) for r in n2["rader"]], dtype=str)
+                tr2 = np.sum(arr2 == facit_a, axis=1)
+                max2 = f"{int(np.max(tr2))} rätt"
+                if antal_m_t == 13:
+                    v2 = sum(int(np.sum(tr2 == k)) * utd[k] for k in (13, 12, 11, 10))
+                else:
+                    v2 = int(np.sum(tr2 == 8)) * utd[8]
+                tot_ins_2h += valt_belopp
+                tot_vinst_2h += v2
+                v2_str = f"{v2:,.0f} kr ({v2 - valt_belopp:+,.0f} kr)".replace(",", " ")
+            else:
+                v2_str = "Ej mätt 2h före"
+
+        samlade_rader_tabell.append({
+            "Omgång": f"#{omg_nr}",
+            "Signal": p.get("rekommendation", "VILA"),
+            "EV (2h före)": f"{ev2:.2f}x" if ev2 is not None else "-",
+            "EV (5m före)": f"{ev5:.2f}x",
+            "EV-skillnad": f"{(ev5 - ev2):+.3f}x" if ev2 is not None else "-",
+            "Radlikhet": f"{likhet_pct:.0f}%" if likhet_pct is not None else "-",
+            "Bäst (2h)": max2,
+            "Bäst (5m)": max5,
+            "Resultat (2h före)": v2_str,
+            "Resultat (5m före)": v5_str,
+        })
+    m_c1, m_c2, m_c3, m_c4 = st.columns(4)
+    m_c1.metric("Sparade omgångar", f"{len(samlade_rader_tabell)} st ({antal_avgjorda_omg} klara)")
+    m_c2.metric(
+        "Netto 5 min före",
+        f"{(tot_vinst_5m - tot_ins_5m):+,.0f} kr".replace(",", " "),
+        delta=f"Återbet: {(tot_vinst_5m / tot_ins_5m * 100):.0f}%" if tot_ins_5m > 0 else "Väntar på resultat"
+    )
+    m_c3.metric(
+        "Netto 2 tim före",
+        f"{(tot_vinst_2h - tot_ins_2h):+,.0f} kr".replace(",", " "),
+        delta=f"Återbet: {(tot_vinst_2h / tot_ins_2h * 100):.0f}%" if tot_ins_2h > 0 else "Väntar på resultat"
+    )
+    snitt_ev_diff = float(np.mean(ev_diff_lista)) if ev_diff_lista else 0.0
+    snitt_likhet = float(np.mean(rad_likhet_lista)) if rad_likhet_lista else 0.0
+    m_c4.metric(
+        "Snitt EV-ändring (2h → 5m)",
+        f"{snitt_ev_diff:+.3f}x",
+        delta=f"Snitt radlikhet: {snitt_likhet:.0f}%" if rad_likhet_lista else "Samlar data"
+    )
+
+    if len(ev_diff_lista) >= 3:
+        if abs(snitt_ev_diff) < 0.03 and snitt_likhet >= 75.0:
+            st.success(
+                f"✅ **Slutsats från din mätdata:** Mellan 2 timmar före och 5 minuter före spelstopp ändras EV i snitt bara med **{snitt_ev_diff:+.3f}x** "
+                f"och **{snitt_likhet:.0f}%** av raderna är identiska. **Du kan lugnt lämna in redan 2 timmar före spelstopp!**"
+            )
+        elif snitt_ev_diff >= 0.03:
+            st.warning(
+                f"⏰ **Slutsats från din mätdata:** Spelvärdet (EV) stiger i snitt med **{snitt_ev_diff:+.3f}x** under de sista två timmarna "
+                f"när folkets favoritstreck strömmar in. **Det lönar sig att vänta till ca 15–45 minuter före spelstopp när du kan!**"
+            )
+        else:
+            st.info(
+                f"ℹ️ **Slutsats från din mätdata:** Spelvärdet sjunker något (**{snitt_ev_diff:+.3f}x**) nära spelstopp när skarpa spelare trycker ner skrällarna. "
+                f"**Att lämna in 1–2 timmar före spelstopp ger faktiskt bättre spelvärde!**"
+            )
+    else:
+        st.info("ℹ️ Bakgrundsmotorn samlar nu automatiskt ihop både **2h före** och **5 min före** för varje omgång. Så fort minst 3 omgångar har båda mätpunkterna visas automatisk rekommendation här!")
+
+    st.table(samlade_rader_tabell)
+    st.divider()
+    st.markdown("### 🔍 Detaljgranska en enskild omgång & ladda ner rader")
+    omg_alternativ = [f"Omgång #{p['omgang']} ({p['spelstopp']})" for p in poster_for_spel]
+    vald_omg_idx = st.selectbox("Välj omgång att granska i detalj:", range(len(omg_alternativ)), format_func=lambda i: omg_alternativ[i], key="torr_omg")
+    vald_post = poster_for_spel[vald_omg_idx]
+
+    niva_info = vald_post["nivaer"][str(valt_belopp)]
+    rader_str_lista = niva_info["rader"]
+    rek_txt = vald_post.get("rekommendation", "VILA")
+    badge = "🟢 GRÖNT LJUS" if rek_txt == "GRÖNT LJUS" else "🔴 VILA (Ej skarpt spel)"
+
+    st.info(
+        f"**{valt_spel_t} Omgång #{vald_post['omgang']}** | Genererat: **{vald_post['skapad']}** (Spelstopp: {vald_post['spelstopp']}) | "
+        f"Modellens signal: **{badge}** | Belopp: **{valt_belopp:,} kr** (**{valt_belopp / ant_andelar:,.0f} kr/andel**) | EV: **{niva_info['ev']:.2f}x**".replace(",", " ")
+    )
+
+    _, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(valt_spel_t, int(vald_post["omgang"]))
+    rader_arr = np.array([list(r) for r in rader_str_lista], dtype=str)
+    potentiella_ratt = np.zeros(len(rader_arr), dtype=int)
+    antal_oppna = 0
+    for i, tecken in enumerate(aktuella_tecken):
+        if tecken is None:
+            potentiella_ratt += 1
+            antal_oppna += 1
+        else:
+            potentiella_ratt += (rader_arr[:, i] == tecken)
+
+    max_ratt = int(np.max(potentiella_ratt)) if len(potentiella_ratt) > 0 else 0
+    antal_med_max = int(np.sum(potentiella_ratt == max_ratt)) if len(potentiella_ratt) > 0 else 0
+
+    if antal_m_t == 13:
+        k13 = int(np.sum(potentiella_ratt == 13))
+        k12 = int(np.sum(potentiella_ratt == 12))
+        k11 = int(np.sum(potentiella_ratt == 11))
+        k10 = int(np.sum(potentiella_ratt == 10))
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("13 rätt", f"{k13:,} st".replace(",", " "))
+        c2.metric("12 rätt", f"{k12:,} st".replace(",", " "))
+        c3.metric("11 rätt", f"{k11:,} st".replace(",", " "))
+        c4.metric("10 rätt", f"{k10:,} st".replace(",", " "))
+        if antal_oppna == 0 and any(utdelning.values()):
+            tot_v = (k13 * utdelning[13]) + (k12 * utdelning[12]) + (k11 * utdelning[11]) + (k10 * utdelning[10])
+            netto_t = tot_v - valt_belopp
+            st.success(f"💰 **Torrspelsresultat:** Vinst **{tot_v:,.0f} kr** | Netto: **{netto_t:+,.0f} kr** (**{netto_t / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
+    else:
+        k8 = int(np.sum(potentiella_ratt == 8))
+        st.metric("8 rätt", f"{k8:,} st".replace(",", " "))
+        if antal_oppna == 0 and utdelning[8] > 0:
+            tot_v = k8 * utdelning[8]
+            netto_t = tot_v - valt_belopp
+            st.success(f"💰 **Torrspelsresultat:** Vinst **{tot_v:,.0f} kr** | Netto: **{netto_t:+,.0f} kr** (**{netto_t / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
+
+    st.caption(f"Som mest just nu: **{max_ratt} rätt** på {antal_med_max:,} rader ({antal_oppna} matcher kvar).".replace(",", " "))
+    fil_innehall_t = f"{cfg_t['txt_header']}\n" + "\n".join("E," + ",".join(list(r)) for r in rader_str_lista)
+    st.download_button(
+        f"📥 Ladda ner torrspelsraderna ({valt_spel_t} #{vald_post['omgang']} – {valt_belopp} kr)",
+        data=fil_innehall_t,
+        file_name=f"torrspel_{cfg_t['txt_prefix']}_{vald_post['omgang']}_{valt_belopp}kr.txt",
+        mime="text/plain"
+    )
+    st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Tecken": aktuella_tecken[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
 col_top1, col_top2 = st.columns([2, 1])
 with col_top1:
@@ -1107,6 +1388,7 @@ with col_top2:
     flik_stryk_live,
     flik_europa_live,
     flik_topp_live,
+    flik_torrspel,
     flik_analys,
     flik_kal,
     flik_stryk_tab,
@@ -1118,6 +1400,7 @@ with col_top2:
     "⚽ Stryktipset – Live",
     "⚽ Europatipset – Live",
     "⚽ Topptipset – Live",
+    "🧪 Torrspel (5 min före)",
     "🔍 Analys & Lärdomar",
     "📅 Spelkalender",
     "📊 Stryktipset – Tabell",
@@ -1135,6 +1418,9 @@ with flik_europa_live:
 
 with flik_topp_live:
     visa_live_rattning_flik("Topptipset", antal_andelar)
+
+with flik_torrspel:
+    visa_torrspel_flik(antal_andelar)
 
 with flik_analys:
     visa_analys_flik(antal_andelar)
@@ -1183,7 +1469,6 @@ with flik_kal:
         )
     else:
         st.caption("Inga kommande omgångar ligger ute hos Svenska Spel just nu – återkom när nästa kupong släpps.")
-
     st.divider()
     st.subheader("📅 Historisk Spelkalender – Stryktipset, Europatipset & Topptipset")
 
@@ -1218,6 +1503,7 @@ with flik_kal:
         mime="text/html"
     )
     st.markdown(kal_html, unsafe_allow_html=True)
+
     st.divider()
     if datum_map:
         alla_d_sort = sorted(datum_map.keys(), reverse=True)
@@ -1243,6 +1529,7 @@ with flik_europa_tab:
 
 with flik_topp_tab:
     visa_aterbetalning_och_tabell("Topptipset", ladda_cache(), antal_andelar)
+
 with flik_faq:
     st.header("❓ Vanliga frågor (FAQ) & Så funkar vårt bolagsspel")
     st.link_button(f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans", LAG_LANK, type="primary")
@@ -1260,6 +1547,7 @@ with flik_faq:
             f"   * **Vid 🔴 Rött ljus (Vila):** De omgångar vi står över öppnas inget spel och **0 kr** dras från ditt konto.\n"
             f"   * **Ingen bindningstid:** Du kan pausa eller stänga av din stående andel med ett enda klick när som helst."
         )
+
     with st.expander("🔁 Varför spelar vi ibland ett 100-kronorssystem flera gånger (t.ex. 50 kopior) istället för ett stort 5 000-kronorssystem?"):
         st.markdown(
             "* **Vi behåller de allra vassaste guldraderna:** Vår historik visar att ett koncentrerat system på **100 rader** har allra högst träffvärde och återbetalning (t.ex. **283,4 %** på Europatipset vid Grönt ljus). Om man istället köper 5 000 olika rader tvingas systemet plocka med 4 900 svagare rader som drar ner återbetalningen.\n"
@@ -1274,6 +1562,7 @@ with flik_faq:
             "2. **Hittar undervärderade skrällar:** Jämför Svenska Folkets streckprocent med verklig historisk träffprocent för att hitta matcher där spelarna har överskattat favoriten.\n"
             "3. **Sprider raderna smart:** Ser till att våra rader täcker så många olika matchutfall som möjligt för varje satsad krona."
         )
+
     with st.expander("💰 Vad betyder Återbetalning (%) och kronor tillbaka per satsad 100-lapp?"):
         st.markdown(
             "* **100 % återbetalning** betyder att vi får tillbaka exakt lika mycket som vi satsade (100 kr tillbaka per satsad 100-lapp).\n"
@@ -1297,6 +1586,7 @@ with flik_faq:
             "* **Rakt av på antalet andelar:** Om ett system kostar 2 200 kr och delas på 10 andelar betalar du **220 kr** och äger exakt **10 %** av alla rader och vinster.\n"
             "* **Automatisk utbetalning:** Allt sköts via Svenska Spel Tillsammans – vinner systemet betalas din andel av vinsten ut direkt till ditt eget konto hos Svenska Spel utan krångel."
         )
+
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
@@ -1327,6 +1617,7 @@ with flik_admin:
 
             ar_guld_nu = date.today().month in cfg_adm["guld_manader"]
             ska_spelas_nu = (snitt_ev_nu >= cfg_adm["ev_grans"]) or (ar_guld_nu and snitt_ev_nu >= 1.00)
+
         st.subheader(f"🚦 Rekommendation för {admin_spel} Omgång {omgang_nu}")
         tillat_skapande = True
 
@@ -1339,6 +1630,7 @@ with flik_admin:
                 f"Enligt historiken ger den här typen av omgångar förlust över tid – vi rekommenderar starkt att **VILA**!"
             )
             tillat_skapande = st.checkbox("⚠️ Jag förstår varningen men vill ändå låsa upp och skapa filen manuellt (t.ex. för önskespel)")
+
         if tillat_skapande:
             if st.button("⚙️ Generera skarpt system & ladda ner .txt-fil(er)", type="primary"):
                 tecken_map = np.array(["1", "X", "2"])
@@ -1361,13 +1653,14 @@ with flik_admin:
                         "text/plain",
                         key=f"dl_skarp_{admin_spel}_{del_nr}"
                     )
+
         st.divider()
-        st.subheader("📊 Automatisk bakgrundsinsamling (Stryktipset, Europatipset & Topptipset)")
+        st.subheader("📊 Automatisk bakgrundsinsamling & Torrspel (2h före + 5 min före spelstopp)")
         st.info(
             "**Bakgrundsmotorn är aktiv dygnet runt på servern** (även när dator och mobil är avstängda) och sparar spelfördelning & EV för alla tre spelen:\n"
-            "- **24 timmar till 2 timmar före spelstopp:** Varje timme (60 min)\n"
+            "- **24 timmar till 2 timmar före spelstopp:** Varje timme (60 min) + **Jämförelsespel vid 2h före**\n"
             "- **2 timmar till 30 min före spelstopp:** Var 15:e minut\n"
-            "- **30 min till 0 min före spelstopp:** Var 5:e minut"
+            "- **30 min till 0 min före spelstopp:** Var 5:e minut + **Huvudtorrspel vid 5 min före (100–5 000 kr)**"
         )
 
         col_btn1, col_btn2 = st.columns(2)
@@ -1375,16 +1668,51 @@ with flik_admin:
             if st.button("🔄 Kör manuell ögonblicksmätning nu (alla 3 spel)", key="man_bev_nu"):
                 kor_en_bevakningskontroll()
                 st.success("Mätning genomförd och sparad!")
+            if st.button("🧪 Skapa & publicera torrspel NU för alla belopp (100–5 000 kr)", key="man_torr_nu"):
+                for sp_n in ("Stryktipset", "Europatipset", "Topptipset"):
+                    omg_t, m_inf_t, str_t, _, _, stopp_t = hamta_kupong_och_resultat(sp_n, None, returnera_spelstopp=True)
+                    if m_inf_t:
+                        skapa_och_spara_torrspel_for_omgang(sp_n, omg_t, str_t, stopp_t, tvinga=True, tidpunkt_etikett="5min_fore")
+                st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel (5 min före)'!")
         with col_btn2:
             filter_bev_spel = st.selectbox("Visa historik för spelform:", ["Alla spel", "Stryktipset", "Europatipset", "Topptipset"], key="filt_bev")
+
         bev_historik = las_bevakningshistorik()
         if bev_historik:
+            omg_grupper = {}
+            for p in bev_historik:
+                nyck = (p["spel"], str(p["omgang"]))
+                omg_grupper.setdefault(nyck, []).append(p)
+
+            sammanfattning_rader = [
+                "Spel;Omgang;Spelstopp;EV_Tidig_24h;EV_2h_Fore;EV_Sista_5m;Skillnad_2h_till_5m;Signal_2h;Signal_5m"
+            ]
+            for (sp_g, omg_g), lista_g in omg_grupper.items():
+                lista_g.sort(key=lambda x: x["tidpunkt"])
+                ev_tidig = lista_g[0]["ev"]
+                ev_sista = lista_g[-1]["ev"]
+                sig_sista = lista_g[-1]["rekommendation"]
+                post_2h = min(lista_g, key=lambda x: abs(int(x["kvar_min"]) - 120))
+                ev_2h = post_2h["ev"]
+                sig_2h = post_2h["rekommendation"]
+                sammanfattning_rader.append(
+                    f"{sp_g};{omg_g};{lista_g[-1]['spelstopp']};{ev_tidig};{ev_2h};{ev_sista};{round(ev_sista - ev_2h, 3)};{sig_2h};{sig_sista}"
+                )
+
+            st.download_button(
+                f"📊 Ladda ner färdig EV-jämförelse per omgång (2h före vs 5 min före – {len(omg_grupper)} omgångar)",
+                data="\ufeff" + "\n".join(sammanfattning_rader),
+                file_name=f"Andelstravet_Tidsjamforelse_{date.today().isoformat()}.csv",
+                mime="text/csv",
+                type="primary"
+            )
+
             csv_data = bygg_bevakning_csv(bev_historik)
             json_data = json.dumps(bev_historik, ensure_ascii=False, indent=2)
             dl_c1, dl_c2 = st.columns(2)
             with dl_c1:
                 st.download_button(
-                    f"📥 Ladda ner komplett statistik som Excel/CSV ({len(bev_historik)} mätningar)",
+                    f"📥 Ladda ner alla enskilda mätpunkter som Excel/CSV ({len(bev_historik)} st)",
                     data=csv_data,
                     file_name=f"Andelstravet_Spelfördelning_{date.today().isoformat()}.csv",
                     mime="text/csv"
@@ -1412,6 +1740,7 @@ with flik_admin:
                 for x in visade_poster[:60]
             ]
             st.table(tabell_visning)
+
             if visade_poster:
                 senaste_post = visade_poster[0]
                 with st.expander(f"📋 Senaste sparade streckfördelning: {senaste_post['spel']} #{senaste_post['omgang']} ({senaste_post['klockslag']})"):
@@ -1427,6 +1756,7 @@ with flik_admin:
                     ])
         else:
             st.caption("Inga mätningar sparade ännu. Bakgrundstråden sparar automatiskt så fort något spel är inom 24 timmar före spelstopp (eller klicka på knappen ovan för att testa direkt).")
+
         st.divider()
         if st.button(f"🗑️ Rensa publicerat {admin_spel}-spel från Live-rättningen"):
             fil_sp = cfg_adm["sparad_json"]
@@ -1436,3 +1766,4 @@ with flik_admin:
             st.rerun()
     elif losen != "":
         st.error("Fel lösenord")
+
