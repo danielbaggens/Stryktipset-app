@@ -337,7 +337,7 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     cfg = SPEL_KONFIG[spel_namn]
     antal_m = cfg["matcher"]
     api_bas = cfg["api"]
-    if spel_namn == "Topptipset" and (omgang_nr is not None or reserv_omgang is not None):
+    if spel_namn == "Topptipset" and (omgang_nr is not None or (reserv_omgang is not None and str(reserv_omgang).isdigit())):
         api_bas = "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws"
 
     url = api_bas if omgang_nr is None else f"{api_bas}/{omgang_nr}"
@@ -347,15 +347,24 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     if "draws" in data:
         if len(data["draws"]) > 0:
             draw = data["draws"][0]
-        elif reserv_omgang is not None:
+        elif reserv_omgang is not None and str(reserv_omgang).isdigit():
             r_backup = requests.get(f"{api_bas}/{reserv_omgang}", headers=HEADERS, timeout=10)
             draw = r_backup.json().get("draw", {})
         else:
-            draw = {}
+            res_list_url = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws/results") if spel_namn == "Topptipset" else f"{api_bas}/results"
+            r_res_lista = requests.get(res_list_url, headers=HEADERS, timeout=10)
+            res_draws = r_res_lista.json().get("results", []) if r_res_lista.status_code == 200 else []
+            if res_draws:
+                senaste_nr = res_draws[0].get("drawNumber")
+                detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else api_bas
+                r_backup = requests.get(f"{detalj_bas}/{senaste_nr}", headers=HEADERS, timeout=10)
+                draw = r_backup.json().get("draw", {})
+            else:
+                draw = {}
     else:
         draw = data.get("draw", {})
 
-    omgang = draw.get("drawNumber", omgang_nr or reserv_omgang or "Okänd")
+    omgang = draw.get("drawNumber", omgang_nr or (reserv_omgang if str(reserv_omgang).isdigit() else None) or "Okänd")
     spelstopp_dt = tolka_spelstopp(draw.get("closeTime") or draw.get("regCloseTime"))
 
     utdelning = {13: 0.0, 12: 0.0, 11: 0.0, 10: 0.0, 8: 0.0}
@@ -484,6 +493,8 @@ def las_torrspel_historik():
         return {}
 
 def skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="5min_fore"):
+    if not str(omgang_nu).isdigit():
+        return None
     cfg = SPEL_KONFIG[spel_namn]
     nyckel = f"{spel_namn}_{omgang_nu}"
     befintliga = las_torrspel_historik()
@@ -919,19 +930,24 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
     else:
         col_omg, col_btn = st.columns([2, 1])
         with col_omg:
-            vald_omgang = st.number_input("Omgångsnummer:", value=int(sparad_omgang) if str(sparad_omgang).isdigit() else 1000, step=1, key=f"omg_in_{spel_namn}")
+            default_omg_live = int(sparad_omgang) if str(sparad_omgang).isdigit() else 3500
+            vald_omgang = st.number_input("Omgångsnummer:", value=default_omg_live, step=1, key=f"omg_in_{spel_namn}")
         with col_btn:
             st.write("")
             st.write("")
             st.button("📥 Hämta facit", key=f"btn_fac_{spel_namn}")
         omgang_vis, matcher_info, _, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, int(vald_omgang))
 
+    if not matcher_info:
+        st.warning(f"⚠️ Kunde inte hämta kupongdata för {spel_namn} omgång **{omgang_vis}** från Svenska Spel. Kontrollera att omgångsnumret stämmer!")
+        return
+
     tecken_att_ratta = list(aktuella_tecken)
     if rattningslage == "🎯 Rätta / Simulera match för match (Steg-för-steg)":
         antal_avgjorda = st.slider(f"Antal spelade matcher (0 = före avspark, {antal_m_sp} = fulltid)", 0, antal_m_sp, antal_m_sp, key=f"sl_{spel_namn}")
         with st.expander("🎛️ Välj tecken match för match (1 / X / 2 / Öppen)", expanded=True):
             manuella_tecken = []
-            for idx in range(antal_m_sp):
+            for idx in range(min(antal_m_sp, len(matcher_info))):
                 lag_namn = matcher_info[idx]["Lag"]
                 facit_t = aktuella_tecken[idx] if idx < antal_avgjorda else None
                 alternativ = ["Öppen (Kvar)", "1", "X", "2"]
@@ -1024,7 +1040,7 @@ def visa_analys_flik(ant_andelar):
     sp_omg, rader_sp, mult_sp = las_system_rader(analys_spel)
 
     with col_an2:
-        default_omg = int(sp_omg) if str(sp_omg).isdigit() else 1000
+        default_omg = int(sp_omg) if str(sp_omg).isdigit() else 3500
         analys_omg = st.number_input("Omgångsnummer:", value=default_omg, step=1, key="an_omg")
 
     omgang_vis, matcher_info, streck_m, aktuella_tecken, utdelning = hamta_kupong_och_resultat(analys_spel, int(analys_omg))
@@ -1400,7 +1416,7 @@ with col_top2:
     "⚽ Stryktipset – Live",
     "⚽ Europatipset – Live",
     "⚽ Topptipset – Live",
-    "🧪 Torrspel (5 min före)",
+    "🧪 Torrspel & Tidsanalys",
     "🔍 Analys & Lärdomar",
     "📅 Spelkalender",
     "📊 Stryktipset – Tabell",
@@ -1529,7 +1545,6 @@ with flik_europa_tab:
 
 with flik_topp_tab:
     visa_aterbetalning_och_tabell("Topptipset", ladda_cache(), antal_andelar)
-
 with flik_faq:
     st.header("❓ Vanliga frågor (FAQ) & Så funkar vårt bolagsspel")
     st.link_button(f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans", LAG_LANK, type="primary")
@@ -1547,7 +1562,6 @@ with flik_faq:
             f"   * **Vid 🔴 Rött ljus (Vila):** De omgångar vi står över öppnas inget spel och **0 kr** dras från ditt konto.\n"
             f"   * **Ingen bindningstid:** Du kan pausa eller stänga av din stående andel med ett enda klick när som helst."
         )
-
     with st.expander("🔁 Varför spelar vi ibland ett 100-kronorssystem flera gånger (t.ex. 50 kopior) istället för ett stort 5 000-kronorssystem?"):
         st.markdown(
             "* **Vi behåller de allra vassaste guldraderna:** Vår historik visar att ett koncentrerat system på **100 rader** har allra högst träffvärde och återbetalning (t.ex. **283,4 %** på Europatipset vid Grönt ljus). Om man istället köper 5 000 olika rader tvingas systemet plocka med 4 900 svagare rader som drar ner återbetalningen.\n"
@@ -1608,7 +1622,7 @@ with flik_admin:
 
         with st.spinner(f"Analyserar veckans {admin_spel}-kupong & spelvärde..."):
             sp_omg_adm, _, _ = las_system_rader(admin_spel)
-            omgang_nu, _, streck_nu, _, _, spelstopp_dt = hamta_kupong_och_resultat(admin_spel, None, returnera_spelstopp=True, reserv_omgang=sp_omg_adm)
+            omgang_nu, matcher_nu, streck_nu, _, _, spelstopp_dt = hamta_kupong_och_resultat(admin_spel, None, returnera_spelstopp=True, reserv_omgang=sp_omg_adm)
             valda_unika, snitt_ev_nu = kor_super_reducering_app(admin_spel, streck_nu, int(unika_rader_antal))
             rad_streck_nu = streck_nu[np.arange(antal_m_adm), valda_unika]
             sann_nu = np.prod(rad_streck_nu / 100.0, axis=1)
@@ -1621,7 +1635,10 @@ with flik_admin:
         st.subheader(f"🚦 Rekommendation för {admin_spel} Omgång {omgang_nu}")
         tillat_skapande = True
 
-        if ska_spelas_nu:
+        if not matcher_nu or not str(omgang_nu).isdigit():
+            st.warning(f"⚠️ Det finns ingen öppen kupong för **{admin_spel}** hos Svenska Spel just nu. Återkom när kupongen har släppts!")
+            tillat_skapande = False
+        elif ska_spelas_nu:
             st.success(f"🟢 **GRÖNT LJUS – SPELVÄRT!** (Spelvärdesfaktor {snitt_ev_nu:.2f}x | Beräknad utd.: ca {utd_nu:,.0f} kr | Vinstchans full pott: {chans_nu:.2f}%)".replace(",", " "))
         else:
             st.error(
@@ -1671,9 +1688,9 @@ with flik_admin:
             if st.button("🧪 Skapa & publicera torrspel NU för alla belopp (100–5 000 kr)", key="man_torr_nu"):
                 for sp_n in ("Stryktipset", "Europatipset", "Topptipset"):
                     omg_t, m_inf_t, str_t, _, _, stopp_t = hamta_kupong_och_resultat(sp_n, None, returnera_spelstopp=True)
-                    if m_inf_t:
+                    if m_inf_t and str(omg_t).isdigit():
                         skapa_och_spara_torrspel_for_omgang(sp_n, omg_t, str_t, stopp_t, tvinga=True, tidpunkt_etikett="5min_fore")
-                st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel (5 min före)'!")
+                st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel & Tidsanalys'!")
         with col_btn2:
             filter_bev_spel = st.selectbox("Visa historik för spelform:", ["Alla spel", "Stryktipset", "Europatipset", "Topptipset"], key="filt_bev")
 
