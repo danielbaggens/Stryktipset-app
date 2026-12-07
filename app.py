@@ -882,6 +882,30 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         st.success("🟢 " + sum_txt)
     else:
         st.error("🔴 " + sum_txt)
+    antal_spelade = len(urval_p)
+    antal_utdelning = sum(1 for p in urval_p if float(p["vinster"].get(str(prov_budget), 0.0)) > 0)
+    antal_nettovinst = sum(1 for p in urval_p if float(p["vinster"].get(str(prov_budget), 0.0)) > prov_budget)
+    max_vinst_kr = max((float(p["vinster"].get(str(prov_budget), 0.0)) for p in urval_p), default=0.0)
+
+    traff_utd_pct = (antal_utdelning / antal_spelade * 100.0) if antal_spelade > 0 else 0.0
+    traff_netto_pct = (antal_nettovinst / antal_spelade * 100.0) if antal_spelade > 0 else 0.0
+
+    tc1, tc2, tc3 = st.columns(3)
+    tc1.metric(
+        "Träff med utdelning (≥10 / 8 rätt)",
+        f"{traff_utd_pct:.1f} %",
+        delta=f"{antal_utdelning} av {antal_spelade} omgångar"
+    )
+    tc2.metric(
+        "Omgångar med nettovinst (+ kr)",
+        f"{traff_netto_pct:.1f} %",
+        delta=f"{antal_nettovinst} av {antal_spelade} omgångar"
+    )
+    tc3.metric(
+        "Högsta enskilda vinst i urvalet",
+        f"{max_vinst_kr:,.0f} kr".replace(",", " "),
+        delta=f"{max_vinst_kr / ant_andelar:,.0f} kr/andel".replace(",", " ")
+    )
 
     max_k = max((len(v) for v in per_m.values()), default=0)
     m_html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
