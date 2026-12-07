@@ -2223,12 +2223,25 @@ with flik_admin:
     losen = st.text_input("Ange spelläggarlösenord", type="password")
     if losen == ADMIN_LOSENORD:
         st.success("Inloggad som spelläggare")
-        if st.button("📥 Uppdatera hela historikdatabasen (2021 → idag) för alla 3 spel", type="primary", key="upd_hist_idag"):
-            p_bar = st.progress(0.0, text="Startar hämtning av historiska omgångar fram till idag...")
-            antal_nya = uppdatera_historik_cache_till_idag(max_nya_per_spel=320, progress_bar=p_bar)
-            p_bar.empty()
-            st.success(f"Klart! **{antal_nya} nya omgångar** har hämtats, reducerats, rättats mot facit och lagts till i månadstabellerna och spelkalendern fram till idag!")
-            st.rerun()
+        col_h1, col_h2 = st.columns(2)
+        with col_h1:
+            if st.button("📥 Uppdatera hela historikdatabasen (2021 → idag) för alla 3 spel", type="primary", key="upd_hist_idag"):
+                p_bar = st.progress(0.0, text="Startar hämtning av historiska omgångar fram till idag...")
+                antal_nya = uppdatera_historik_cache_till_idag(max_nya_per_spel=320, progress_bar=p_bar)
+                p_bar.empty()
+                st.success(f"Klart! **{antal_nya} nya omgångar** har hämtats, reducerats, rättats mot facit och lagts till i månadstabellerna och spelkalendern fram till idag!")
+                st.rerun()
+        with col_h2:
+            if os.path.exists(CACHE_FIL):
+                with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
+                    cache_json_str = f_cache_dl.read()
+                st.download_button(
+                    "💾 Ladda ner uppdaterad app_historik_cache.json (spara på GitHub)",
+                    data=cache_json_str,
+                    file_name="app_historik_cache.json",
+                    mime="application/json",
+                    key="dl_cache_json"
+                )
 
         admin_spel = st.selectbox("Välj spelform att generera:", ["Stryktipset", "Europatipset", "Topptipset"])
         cfg_adm = SPEL_KONFIG[admin_spel]
