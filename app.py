@@ -666,19 +666,73 @@ def las_system_rader(spel_namn):
     with open(fil, "r", encoding="utf-8") as f:
         data = json.load(f)
         return data.get("omgang"), data.get("rader", []), int(data.get("mult", 1))
+def normalisera_historik_datum(raw_datum, raw_omg=None):
+    s = str(raw_datum or "").strip()[:10]
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        try:
+            ar = int(s[:4])
+            if 1990 <= ar <= date.today().year + 1:
+                date.fromisoformat(s)
+                return s
+        except Exception:
+            pass
+    omg_s = str(raw_omg or "").strip()
+    if len(omg_s) == 6 and omg_s.isdigit() and omg_s.startswith(("19", "20")):
+        try:
+            ar_o, v_o = int(omg_s[:4]), int(omg_s[4:])
+            if 1990 <= ar_o <= date.today().year + 1 and 1 <= v_o <= 53:
+                return date.fromisocalendar(ar_o, min(v_o, 52), 6).isoformat()
+        except Exception:
+            pass
+    try:
+        tal = float(str(raw_datum).strip())
+        if 30000 <= tal <= 60000:
+            return (date(1899, 12, 30) + timedelta(days=int(tal))).isoformat()
+    except Exception:
+        pass
+    return ""
+
+def hamta_omg_fran_datum_eller_nr(spel_namn, omg_varde, datum_str):
+    if str(omg_varde).isdigit() and int(omg_varde) < 50000:
+        return hamta_kupong_och_resultat(spel_namn, int(omg_varde))
+    cfg = SPEL_KONFIG[spel_namn]
+    detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
+    if datum_str and len(datum_str) == 10:
+        try:
+            mal_d = date.fromisoformat(datum_str)
+            r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
+            start_nr = 0
+            if r_nu.status_code == 200 and r_nu.json().get("draws"):
+                start_nr = int(r_nu.json()["draws"][0].get("drawNumber", 0))
+            if start_nr == 0:
+                r_res = requests.get(f"{detalj_bas}/results", headers=HEADERS, timeout=6)
+                if r_res.status_code == 200 and r_res.json().get("results"):
+                    start_nr = int(r_res.json()["results"][0].get("drawNumber", 0))
+            if start_nr > 0:
+                veckor_bak = max(0, int((date.today() - mal_d).days // 7))
+                gissning = max(1, start_nr - veckor_bak)
+                for kand in range(gissning + 3, max(1, gissning - 5), -1):
+                    omg_k, m_k, str_k, akt_k, utd_k, st_dt = hamta_kupong_och_resultat(spel_namn, kand, returnera_spelstopp=True)
+                    if m_k and st_dt and abs((st_dt.date() - mal_d).days) <= 2:
+                        return omg_k, m_k, str_k, akt_k, utd_k
+        except Exception:
+            pass
+    return omg_varde, [], np.zeros((cfg["matcher"], 3)), [], {13: 0.0, 12: 0.0, 11: 0.0, 10: 0.0, 8: 0.0}
 def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     budget_map = {"Stryktipset": b_stryk, "Europatipset": b_europa, "Topptipset": b_topp}
     kort_namn = {"Stryktipset": "Stryk", "Europatipset": "Europa", "Topptipset": "Topp"}
     datum_dict = {}
     max_giltigt_datum = date.today().isoformat()
 
-    for spel, b_val in budget_map.items():
+        for spel, b_val in budget_map.items():
         if b_val <= 0 or spel not in cache_data:
             continue
         for post in cache_data[spel].get("poster", []):
-            d_str = str(post.get("datum", "")).strip()
-            if len(d_str) != 10 or not d_str.startswith("20") or d_str > max_giltigt_datum:
+            d_str = normalisera_historik_datum(post.get("datum"), post.get("omg"))
+            if not d_str or d_str > max_giltigt_datum:
                 continue
+
+
             try:
                 date.fromisoformat(d_str)
             except ValueError:
@@ -851,21 +905,21 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
             if m_poster:
                 senaste_ar = max(str(p.get("datum", ""))[:4] for p in m_poster)
                 urval_p = [p for p in m_poster if str(p.get("datum", ""))[:4] == senaste_ar]
-            else:
-                urval_p = []
-        else:
+                    else:
             st.caption(f"Visar samtliga **{len(poster_lista)}** sparade omgångar.")
 
     per_m = {m: [] for m in range(1, 13)}
     tot_k = tot_v = 0.0
+
     for p in urval_p:
         v = float(p["vinster"].get(str(prov_budget), 0.0))
         net = v - prov_budget
         tot_k += prov_budget
         tot_v += v
+        rent_datum = normalisera_historik_datum(p.get("datum"), p.get("omg"))
         per_m[int(p["manad"])].append({
             "omg": p["omg"],
-            "datum": str(p.get("datum", ""))[:10],
+            "datum": rent_datum,
             "netto": net,
             "vinst": v,
             "vinster_alla": p.get("vinster", {})
@@ -882,30 +936,18 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         st.success("🟢 " + sum_txt)
     else:
         st.error("🔴 " + sum_txt)
+
     antal_spelade = len(urval_p)
     antal_utdelning = sum(1 for p in urval_p if float(p["vinster"].get(str(prov_budget), 0.0)) > 0)
     antal_nettovinst = sum(1 for p in urval_p if float(p["vinster"].get(str(prov_budget), 0.0)) > prov_budget)
     max_vinst_kr = max((float(p["vinster"].get(str(prov_budget), 0.0)) for p in urval_p), default=0.0)
-
     traff_utd_pct = (antal_utdelning / antal_spelade * 100.0) if antal_spelade > 0 else 0.0
     traff_netto_pct = (antal_nettovinst / antal_spelade * 100.0) if antal_spelade > 0 else 0.0
 
     tc1, tc2, tc3 = st.columns(3)
-    tc1.metric(
-        "Träff med utdelning (≥10 / 8 rätt)",
-        f"{traff_utd_pct:.1f} %",
-        delta=f"{antal_utdelning} av {antal_spelade} omgångar"
-    )
-    tc2.metric(
-        "Omgångar med nettovinst (+ kr)",
-        f"{traff_netto_pct:.1f} %",
-        delta=f"{antal_nettovinst} av {antal_spelade} omgångar"
-    )
-    tc3.metric(
-        "Högsta enskilda vinst i urvalet",
-        f"{max_vinst_kr:,.0f} kr".replace(",", " "),
-        delta=f"{max_vinst_kr / ant_andelar:,.0f} kr/andel".replace(",", " ")
-    )
+    tc1.metric("Träff med utdelning (≥10 / 8 rätt)", f"{traff_utd_pct:.1f} %", delta=f"{antal_utdelning} av {antal_spelade} omgångar")
+    tc2.metric("Omgångar med nettovinst (+ kr)", f"{traff_netto_pct:.1f} %", delta=f"{antal_nettovinst} av {antal_spelade} omgångar")
+    tc3.metric("Högsta enskilda vinst i urvalet", f"{max_vinst_kr:,.0f} kr".replace(",", " "), delta=f"{max_vinst_kr / ant_andelar:,.0f} kr/andel".replace(",", " "))
 
     max_k = max((len(v) for v in per_m.values()), default=0)
     m_html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
@@ -957,36 +999,28 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
             if ci < len(plist):
                 it = plist[ci]
                 cst = "background-color:#d4edda; color:#155724; font-weight:bold;" if it["netto"] > 0 else "background-color:#f8d7da; color:#721c24;"
-                lank_href = f"?spel={spel_namn}&omg={it['omg']}"
+                d_label = f"<span style='font-size:10px; opacity:0.85;'>{it['datum']}</span><br>" if it["datum"] else ""
                 m_html += (
-                    f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}">'
-                    f'<a href="{lank_href}" target="_self" style="color:inherit; text-decoration:underline; font-weight:bold;" title="Klicka för att öppna omgång #{it["omg"]} ({it["datum"]})">'
-                    f'#{it["omg"]} 🔗</a><br>{it["netto"]:+,.0f} kr</td>'
+                    f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}" title="Omgång #{it["omg"]} ({it["datum"]})">'
+                    f'<b>#{it["omg"]}</b><br>{d_label}{it["netto"]:+,.0f} kr</td>'
                 ).replace(",", " ")
             else:
                 m_html += '<td style="padding:6px; border:1px solid #ddd;"></td>'
         m_html += '</tr>'
     m_html += '</tbody></table></div>'
-    st.caption("💡 **Tips:** Klicka på valfritt omgångsnummer (`#3911 🔗`) i tabellen ovan för att öppna den omgången direkt i detaljvyn nedan!")
     st.markdown(m_html, unsafe_allow_html=True)
+
     st.divider()
     st.markdown(f"### 🔍 Detaljgranska omgång från tabellen ({spel_namn})")
-    qp_spel = st.query_params.get("spel")
-    qp_omg = st.query_params.get("omg")
-
     alla_omg_i_urval = [p for p in urval_p if str(p.get("omg")).isdigit()]
     if alla_omg_i_urval:
         omg_nummer_lista = [int(p["omg"]) for p in alla_omg_i_urval]
-        default_granska_idx = 0
-        if qp_spel == spel_namn and qp_omg and str(qp_omg).isdigit() and int(qp_omg) in omg_nummer_lista:
-            default_granska_idx = omg_nummer_lista.index(int(qp_omg))
-
         vald_granska_omg = st.selectbox(
-            "Välj eller klicka på en omgång i tabellen ovan:",
+            "Välj valfri omgång från tabellen ovan (du kan även skriva t.ex. 201828 direkt i rutan):",
             omg_nummer_lista,
-            index=default_granska_idx,
+            index=0,
             format_func=lambda nr: next(
-                (f"Omgång #{p['omg']} ({str(p.get('datum', ''))[:10]}) – Netto {float(p['vinster'].get(str(prov_budget), 0)) - prov_budget:+,.0f} kr".replace(",", " ")
+                (f"Omgång #{p['omg']} ({normalisera_historik_datum(p.get('datum'), p.get('omg'))}) – Netto {float(p['vinster'].get(str(prov_budget), 0)) - prov_budget:+,.0f} kr".replace(",", " ")
                  for p in alla_omg_i_urval if int(p["omg"]) == nr),
                 f"Omgång #{nr}"
             ),
@@ -997,7 +1031,7 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         if vald_p_obj:
             v_kr = float(vald_p_obj["vinster"].get(str(prov_budget), 0.0))
             n_kr = v_kr - prov_budget
-            d_txt = str(vald_p_obj.get("datum", ""))[:10]
+            d_txt = normalisera_historik_datum(vald_p_obj.get("datum"), vald_p_obj.get("omg"))
             msg_det = (
                 f"**{spel_namn} Omgång #{vald_granska_omg} ({d_txt})** | "
                 f"Insats: **{prov_budget:,} kr** | Vinst: **{v_kr:,.0f} kr** | "
@@ -1008,20 +1042,20 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
             else:
                 st.error("🔴 " + msg_det)
 
-            if st.button(f"📡 Hämta matcher, facit & utdelning för {spel_namn} #{vald_granska_omg}", key=f"btn_det_{spel_namn}"):
-                _, m_inf_d, _, akt_d, utd_d = hamta_kupong_och_resultat(spel_namn, int(vald_granska_omg))
+            if st.button(f"📡 Hämta matcher, facit & utdelning för {spel_namn} #{vald_granska_omg} ({d_txt})", key=f"btn_det_{spel_namn}"):
+                riktigt_nr, m_inf_d, _, akt_d, utd_d = hamta_omg_fran_datum_eller_nr(spel_namn, vald_granska_omg, d_txt)
                 if m_inf_d:
                     if cfg_sp["matcher"] == 13:
                         st.info(
-                            f"💵 **Utdelning #{vald_granska_omg}:** "
+                            f"💵 **Utdelning #{riktigt_nr} ({d_txt}):** "
                             f"13 rätt: **{utd_d[13]:,.0f} kr** | 12 rätt: **{utd_d[12]:,.0f} kr** | "
                             f"11 rätt: **{utd_d[11]:,.0f} kr** | 10 rätt: **{utd_d[10]:,.0f} kr**".replace(",", " ")
                         )
                     else:
-                        st.info(f"💵 **Utdelning #{vald_granska_omg}:** 8 rätt: **{utd_d[8]:,.0f} kr**".replace(",", " "))
+                        st.info(f"💵 **Utdelning #{riktigt_nr} ({d_txt}):** 8 rätt: **{utd_d[8]:,.0f} kr**".replace(",", " "))
                     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Facit": akt_d[i] or "-"} for i, m in enumerate(m_inf_d)])
                 else:
-                    st.warning("Svenska Spels API har inte detaljdata för så här gamla arkivomgångar, men beloppen ovan kommer direkt från vår sparade historikdatabas.")
+                    st.warning(f"Svenska Spels API har inte matchdetaljer kvar för äldre arkivomgångar från {d_txt}, men vinst- och nettosiffrorna ovan kommer direkt från vår sparade historikdatabas.")
 
 def visa_live_rattning_flik(spel_namn, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
