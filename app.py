@@ -2508,6 +2508,67 @@ with flik_admin:
                     mime="application/json",
                     key="dl_cache_json"
                 )
+        with st.expander("🩺 Diagnostik: Filer på servern, Cache-status & Svenska Spels API", expanded=False):
+            if st.button("🔍 Kör API- & cache-diagnostik nu", key="btn_api_diag"):
+                st.markdown("**1. Filer på servern just nu:**")
+                fil_rader = []
+                for fn in (CACHE_FIL, BEVAKNING_FIL, TORRSPEL_FIL, "villkor.xlsx", "europatipset_historik.xlsx", "topptipset_historik.xlsx"):
+                    if os.path.exists(fn):
+                        st_info = os.stat(fn)
+                        andra_dt = datetime.fromtimestamp(st_info.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
+                        fil_rader.append({"Fil": fn, "Status": "✅ Finns", "Storlek (KB)": round(st_info.st_size / 1024, 1), "Senast ändrad": andra_dt})
+                    else:
+                        fil_rader.append({"Fil": fn, "Status": "❌ Saknas", "Storlek (KB)": 0.0, "Senast ändrad": "-"})
+                st.table(fil_rader)
+
+                st.markdown("**2. Senaste omgång i `app_historik_cache.json` just nu:**")
+                c_diag = ladda_cache()
+                cache_rader = []
+                for sp_d in ("Stryktipset", "Europatipset", "Topptipset"):
+                    p_list = c_diag.get(sp_d, {}).get("poster", [])
+                    if p_list:
+                        topp = p_list[0]
+                        botten = p_list[-1]
+                        cache_rader.append({
+                            "Spel": sp_d,
+                            "Antal omgångar": len(p_list),
+                            "Senaste (överst)": f"#{topp.get('omg')} ({topp.get('datum')})",
+                            "Äldsta (underst)": f"#{botten.get('omg')} ({botten.get('datum')})"
+                        })
+                    else:
+                        cache_rader.append({"Spel": sp_d, "Antal omgångar": 0, "Senaste (överst)": "-", "Äldsta (underst)": "-"})
+                st.table(cache_rader)
+
+                st.markdown("**3. Vad Svenska Spels `/results`-API returnerar just nu:**")
+                api_rader = []
+                for sp_d, cfg_d in SPEL_KONFIG.items():
+                    det_b = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if sp_d == "Topptipset" else cfg_d["api"]
+                    try:
+                        r_test = requests.get(f"{det_b}/results", headers=HEADERS, timeout=6)
+                        if r_test.status_code == 200:
+                            res_list = r_test.json().get("results") or r_test.json().get("draws") or []
+                            if res_list:
+                                for item in res_list[:3]:
+                                    nr_t = item.get("drawNumber")
+                                    dt_t = str(item.get("closeTime") or item.get("regCloseTime") or item.get("drawDate", ""))[:16]
+                                    r_chk = requests.get(f"{det_b}/{nr_t}", headers=HEADERS, timeout=5)
+                                    har_sf = False
+                                    if r_chk.status_code == 200:
+                                        evs = r_chk.json().get("draw", {}).get("drawEvents", [])
+                                        har_sf = bool(evs and evs[0].get("svenskaFolket"))
+                                    api_rader.append({
+                                        "Spel": sp_d,
+                                        "Omgång": f"#{nr_t}",
+                                        "Datum/Stopp": dt_t,
+                                        "Har streckprocent i API": "✅ Ja" if har_sf else "❌ Nej (kräver bevakningslogg)"
+                                    })
+                            else:
+                                api_rader.append({"Spel": sp_d, "Omgång": "-", "Datum/Stopp": "Tom lista", "Har streckprocent i API": "-"})
+                        else:
+                            api_rader.append({"Spel": sp_d, "Omgång": "-", "Datum/Stopp": f"HTTP {r_test.status_code}", "Har streckprocent i API": "-"})
+                    except Exception as ex:
+                        api_rader.append({"Spel": sp_d, "Omgång": "-", "Datum/Stopp": f"Fel: {ex}", "Har streckprocent i API": "-"})
+                st.table(api_rader)
 
         admin_spel = st.selectbox("Välj spelform att generera:", ["Stryktipset", "Europatipset", "Topptipset"])
         cfg_adm = SPEL_KONFIG[admin_spel]
