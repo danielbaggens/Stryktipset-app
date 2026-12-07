@@ -1000,7 +1000,7 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         m_html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
         m_html += f'<td style="padding:7px; border:1px solid #ddd; {r_st}">{r_tx}</td>'
         m_html += f'<td style="padding:7px; border:1px solid #ddd; white-space:nowrap; {opt_st}">{opt_tx}</td>'
-                for ci in range(max_k):
+        for ci in range(max_k):
             if ci < len(plist):
                 it = plist[ci]
                 cst = "background-color:#d4edda; color:#155724; font-weight:bold;" if it["netto"] > 0 else "background-color:#f8d7da; color:#721c24;"
