@@ -1000,35 +1000,31 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         m_html += f'<tr><td style="padding:7px; text-align:left; font-weight:bold; border:1px solid #ddd;">{manad_namn[m]}</td>'
         m_html += f'<td style="padding:7px; border:1px solid #ddd; {r_st}">{r_tx}</td>'
         m_html += f'<td style="padding:7px; border:1px solid #ddd; white-space:nowrap; {opt_st}">{opt_tx}</td>'
-        for ci in range(max_k):
+                for ci in range(max_k):
             if ci < len(plist):
                 it = plist[ci]
                 cst = "background-color:#d4edda; color:#155724; font-weight:bold;" if it["netto"] > 0 else "background-color:#f8d7da; color:#721c24;"
                 d_label = f"<span style='font-size:10px; opacity:0.85;'>{it['datum']}</span><br>" if it["datum"] else ""
                 m_html += (
                     f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}" title="Klicka för att granska omgång #{it["omg"]} ({it["datum"]})">'
-                    f'<a href="#detalj-{spel_namn}-{it["omg"]}" onclick="window.parent.postMessage({{type: \'selectOmg\', spel: \'{spel_namn}\', omg: \'{it["omg"]}\'}}, \'*\');" '
+                    f'<span onclick="window.parent.postMessage({{type: \'selectOmg\', spel: \'{spel_namn}\', omg: \'{it["omg"]}\'}}, \'*\');" '
                     f'style="color:inherit; text-decoration:underline; font-weight:bold; cursor:pointer;">'
-                    f'#{it["omg"]} 🔗</a><br>{d_label}{it["netto"]:+,.0f} kr</td>'
+                    f'#{it["omg"]} 🔗</span><br>{d_label}{it["netto"]:+,.0f} kr</td>'
                 ).replace(",", " ")
             else:
                 m_html += '<td style="padding:6px; border:1px solid #ddd;"></td>'
         m_html += '</tr>'
     m_html += '</tbody></table></div>'
-    st.caption("💡 **Tips:** Klicka på valfritt omgångsnummer (`#3911 🔗`) i tabellen ovan för att hoppa direkt ner till detaljgranskningen och hämta facit & utdelning!")
+    st.caption("💡 **Tips:** Klicka på valfritt omgångsnummer (`#3911 🔗`) i tabellen ovan så väljs den automatiskt i detaljgranskningen nedan!")
     st.markdown(m_html, unsafe_allow_html=True)
 
     st.divider()
-    st.markdown(f'<div id="detalj-{spel_namn}"></div>', unsafe_allow_html=True)
     st.markdown(f"### 🔍 Detaljgranska omgång från tabellen ({spel_namn})")
     alla_omg_i_urval = [p for p in urval_p if str(p.get("omg")).isdigit()]
     if alla_omg_i_urval:
-        for p_anc in alla_omg_i_urval:
-            st.markdown(f'<span id="detalj-{spel_namn}-{p_anc["omg"]}"></span>', unsafe_allow_html=True)
-
         omg_nummer_lista = [int(p["omg"]) for p in alla_omg_i_urval]
         vald_granska_omg = st.selectbox(
-            "Välj eller klicka på en omgång i tabellen ovan (du kan även skriva numret direkt i rutan):",
+            f"Välj eller klicka på en omgång för {spel_namn}:",
             omg_nummer_lista,
             index=0,
             format_func=lambda nr: next(
@@ -1073,8 +1069,9 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
             <script>
             window.parent.addEventListener('message', function(e) {{
                 if (e.data && e.data.type === 'selectOmg' && e.data.spel === '{spel_namn}') {{
-                    const inputs = window.parent.document.querySelectorAll('input[aria-label*="Välj eller klicka på en omgång"]');
-                    inputs.forEach(inp => {{
+                    const inp = window.parent.document.querySelector('input[aria-label="Välj eller klicka på en omgång för {spel_namn}:"]');
+                    if (inp) {{
+                        inp.scrollIntoView({{behavior: 'smooth', block: 'center'}});
                         inp.focus();
                         window.parent.document.execCommand('selectAll', false, null);
                         window.parent.document.execCommand('insertText', false, e.data.omg);
@@ -1082,13 +1079,14 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
                             const opt = window.parent.document.querySelector('li[role="option"]');
                             if (opt) opt.click();
                         }}, 150);
-                    }});
+                    }}
                 }}
             }});
             </script>
             """,
             height=0,
         )
+
 
 def visa_live_rattning_flik(spel_namn, ant_andelar):
     cfg_sp = SPEL_KONFIG[spel_namn]
