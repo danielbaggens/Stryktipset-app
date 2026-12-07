@@ -2655,6 +2655,18 @@ with flik_admin:
                     if m_inf_t and str(omg_t).isdigit():
                         skapa_och_spara_torrspel_for_omgang(sp_n, omg_t, str_t, stopp_t, tvinga=True, tidpunkt_etikett="5min_fore")
                 st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel & Tidsanalys'!")
+            if os.path.exists(TORRSPEL_FIL):
+                with open(TORRSPEL_FIL, "r", encoding="utf-8") as f_torr_dl:
+                    torr_json_str = f_torr_dl.read()
+                antal_torr_sp = len(las_torrspel_historik())
+                st.download_button(
+                    f"💾 Ladda ner torrspel_historik.json ({antal_torr_sp} omgångar – spara på GitHub)",
+                    data=torr_json_str,
+                    file_name="torrspel_historik.json",
+                    mime="application/json",
+                    key="dl_torr_json"
+                )
+
         with col_btn2:
             filter_bev_spel = st.selectbox("Visa historik för spelform:", ["Alla spel", "Stryktipset", "Europatipset", "Topptipset"], key="filt_bev")
 
