@@ -1454,46 +1454,46 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
             else:
                 st.error("🔴 " + msg_det)
 
-            if st.button(f"📡 Hämta matcher, facit & utdelning för {spel_namn} #{vald_granska_omg} ({d_txt})", key=f"btn_det_{spel_namn}"):
+            with st.spinner(f"Hämtar matcher, facit & utdelning för {spel_namn} #{vald_granska_omg} ({d_txt})..."):
                 riktigt_nr, m_inf_d, str_d, akt_d, utd_d = hamta_omg_fran_datum_eller_nr(spel_namn, vald_granska_omg, d_txt)
-                if m_inf_d:
-                    if cfg_sp["matcher"] == 13:
-                        st.info(
-                            f"💵 **Utdelning #{riktigt_nr} ({d_txt}):** "
-                            f"13 rätt: **{utd_d[13]:,.0f} kr** | 12 rätt: **{utd_d[12]:,.0f} kr** | "
-                            f"11 rätt: **{utd_d[11]:,.0f} kr** | 10 rätt: **{utd_d[10]:,.0f} kr**".replace(",", " ")
-                        )
-                    else:
-                        st.info(f"💵 **Utdelning #{riktigt_nr} ({d_txt}):** 8 rätt: **{utd_d[8]:,.0f} kr**".replace(",", " "))
-
-                    valda_d, _ = kor_super_reducering_app(spel_namn, str_d, int(prov_budget))
-                    karta_d = {"1": 0, "X": 1, "2": 2}
-                    traff_d = np.zeros(len(valda_d), dtype=int)
-                    for i, tk in enumerate(akt_d):
-                        if tk in karta_d:
-                            traff_d += (valda_d[:, i] == karta_d[tk])
-                    basta_idx_d = int(np.argmax(traff_d)) if len(traff_d) > 0 else 0
-                    max_ratt_d = int(traff_d[basta_idx_d]) if len(traff_d) > 0 else 0
-                    tecken_map_d = ["1", "X", "2"]
-                    basta_rad_d = [tecken_map_d[x] for x in valda_d[basta_idx_d]] if len(valda_d) > 0 else ["-"] * len(m_inf_d)
-
-                    st.caption(f"🏆 **Vår bästa rad i systemet ({prov_budget:,} kr):** **{max_ratt_d} av {len(m_inf_d)} rätt**".replace(",", " "))
-                    st.table([
-                        {
-                            "Match": m["Match"],
-                            "Lag": m["Lag"],
-                            "1 (%)": f"{m['1 (%)']:.0f}%",
-                            "X (%)": f"{m['X (%)']:.0f}%",
-                            "2 (%)": f"{m['2 (%)']:.0f}%",
-                            "Ställning": m["Ställning"],
-                            "Facit": akt_d[i] or "-",
-                            "Vår bästa rad": basta_rad_d[i],
-                            "Träff": "✅" if akt_d[i] == basta_rad_d[i] else ("⏳" if akt_d[i] is None else "❌")
-                        }
-                        for i, m in enumerate(m_inf_d)
-                    ])
+            if m_inf_d:
+                if cfg_sp["matcher"] == 13:
+                    st.info(
+                        f"💵 **Utdelning #{riktigt_nr} ({d_txt}):** "
+                        f"13 rätt: **{utd_d[13]:,.0f} kr** | 12 rätt: **{utd_d[12]:,.0f} kr** | "
+                        f"11 rätt: **{utd_d[11]:,.0f} kr** | 10 rätt: **{utd_d[10]:,.0f} kr**".replace(",", " ")
+                    )
                 else:
-                    st.warning(f"Svenska Spels API har inte matchdetaljer kvar för äldre arkivomgångar från {d_txt}, men vinst- och nettosiffrorna ovan kommer direkt från vår sparade historikdatabas.")
+                    st.info(f"💵 **Utdelning #{riktigt_nr} ({d_txt}):** 8 rätt: **{utd_d[8]:,.0f} kr**".replace(",", " "))
+
+                valda_d, _ = kor_super_reducering_app(spel_namn, str_d, int(prov_budget))
+                karta_d = {"1": 0, "X": 1, "2": 2}
+                traff_d = np.zeros(len(valda_d), dtype=int)
+                for i, tk in enumerate(akt_d):
+                    if tk in karta_d:
+                        traff_d += (valda_d[:, i] == karta_d[tk])
+                basta_idx_d = int(np.argmax(traff_d)) if len(traff_d) > 0 else 0
+                max_ratt_d = int(traff_d[basta_idx_d]) if len(traff_d) > 0 else 0
+                tecken_map_d = ["1", "X", "2"]
+                basta_rad_d = [tecken_map_d[x] for x in valda_d[basta_idx_d]] if len(valda_d) > 0 else ["-"] * len(m_inf_d)
+
+                st.caption(f"🏆 **Vår bästa rad i systemet ({prov_budget:,} kr):** **{max_ratt_d} av {len(m_inf_d)} rätt**".replace(",", " "))
+                st.table([
+                    {
+                        "Match": m["Match"],
+                        "Lag": m["Lag"],
+                        "1 (%)": f"{m['1 (%)']:.0f}%",
+                        "X (%)": f"{m['X (%)']:.0f}%",
+                        "2 (%)": f"{m['2 (%)']:.0f}%",
+                        "Ställning": m["Ställning"],
+                        "Facit": akt_d[i] or "-",
+                        "Vår bästa rad": basta_rad_d[i],
+                        "Träff": "✅" if akt_d[i] == basta_rad_d[i] else ("⏳" if akt_d[i] is None else "❌")
+                    }
+                    for i, m in enumerate(m_inf_d)
+                ])
+            else:
+                st.warning(f"Svenska Spels API har inte matchdetaljer kvar för äldre arkivomgångar från {d_txt}, men vinst- och nettosiffrorna ovan kommer direkt från vår sparade historikdatabas.")
 
         components.html(
             f"""
