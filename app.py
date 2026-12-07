@@ -900,17 +900,20 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         elif urval_typ == "Samma månad flera år":
             vald_m_nr = st.selectbox("Välj månad (alla år):", list(range(1, 13)), format_func=lambda m: manad_namn[m], key=f"m_flera_{spel_namn}")
             urval_p = [p for p in poster_lista if int(p.get("manad", 0)) == vald_m_nr]
-        elif urval_typ == "Specifik månad (senaste året)":
+                elif urval_typ == "Specifik månad (senaste året)":
             vald_m_nr = st.selectbox("Välj månad (senaste året):", list(range(1, 13)), format_func=lambda m: manad_namn[m], key=f"m_sen_{spel_namn}")
             m_poster = [p for p in poster_lista if int(p.get("manad", 0)) == vald_m_nr]
             if m_poster:
                 senaste_ar = max(str(p.get("datum", ""))[:4] for p in m_poster)
                 urval_p = [p for p in m_poster if str(p.get("datum", ""))[:4] == senaste_ar]
-                    else:
+            else:
+                urval_p = []
+        else:
             st.caption(f"Visar samtliga **{len(poster_lista)}** sparade omgångar.")
 
     per_m = {m: [] for m in range(1, 13)}
     tot_k = tot_v = 0.0
+
 
     for p in urval_p:
         v = float(p["vinster"].get(str(prov_budget), 0.0))
