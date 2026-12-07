@@ -2513,15 +2513,25 @@ with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (
                 m_nr_o = stopp_o.month if stopp_o else date.today().month
                 opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = berakna_optimal_insats_live(sp_opt, str_o, m_nr_o)
                 tot_opt_kr = opt_u * opt_m
-                st.metric(
-                    f"{sp_opt} (#{omg_o})",
-                    opt_badge if opt_u == 0 else f"{opt_u:,} kr (×{opt_m} = {tot_opt_kr:,} kr)".replace(",", " "),
-                    delta=f"EV {opt_ev:.2f}x | Est. ROI {opt_roi:.0f} %" if opt_u > 0 else f"EV {opt_ev:.2f}x (Vila)"
-                )
+                if opt_u == 0:
+                    st.error(f"**{sp_opt} (#{omg_o}) – {opt_badge}**\n\nEV: **{opt_ev:.2f}x** (För hårt favoritstreckad)")
+                else:
+                    st.success(
+                        f"**{sp_opt} (#{omg_o}) – {opt_u:,} kr (×{opt_m} = {tot_opt_kr:,} kr)**\n\n"
+                        f"EV: **{opt_ev:.2f}x** | Est. ROI: **{opt_roi:.0f} %**".replace(",", " ")
+                    )
                 st.caption(opt_mot)
             else:
-                st.metric(sp_opt, "Ingen öppen kupong")
-                st.caption("Väntar på att Svenska Spel släpper nästa omgång.")
+                st.info(f"**{sp_opt} – Ingen öppen kupong**\n\nVäntar på nästa omgång.")
+                st.caption("Beräkningen tänds automatiskt så fort Svenska Spel släpper kupongen.")
+
+    st.caption(
+        "ℹ️ **Så räknas optimal insats ut i realtid:** Modellen testar systemstorlekar från **100 till 5 000 kr** mot Svenska Folkets aktuella streckprocent "
+        "och väger samman tre faktorer: **(1) Spelvärde (EV)** – hur många rader som har positivt övervärde, **(2) Förväntad utdelning** – favoritbetonade kuponger "
+        "ger låg utdelning och spelas koncentrerat (**100 kr × multiplikator** för att slippa spä ut med svaga rader), medan skrällvänliga kuponger i starka månader "
+        "motiverar större täckning (t.ex. **2 200 kr** på Stryktipset), samt **(3) Vila-skydd (0 kr)** när kupongen är överstreckad."
+    )
+
 
 (
     flik_stryk_live,
@@ -2732,6 +2742,13 @@ with flik_faq:
         st.markdown(
             "* **Rakt av på antalet andelar:** Om ett system kostar 2 200 kr och delas på 10 andelar betalar du **220 kr** och äger exakt **10 %** av alla rader och vinster.\n"
             "* **Automatisk utbetalning:** Allt sköts via Svenska Spel Tillsammans – vinner systemet betalas din andel av vinsten ut direkt till ditt eget konto hos Svenska Spel utan krångel."
+        )
+    with st.expander("🧮 Hur räknar appen ut 'Optimal insats just nu' högst upp på sidan?"):
+        st.markdown(
+            "Varje gång sidan laddas kör modellen en snabb simulering på **100 till 5 000 rader** utifrån exakt hur Svenska Folket har streckat kupongen just nu:\n"
+            "1. **Mäter spelvärdet (EV) per nivå:** De 100 allra vassaste värderaderna har alltid högst snitt-EV. Ju fler rader man lägger till, desto mer sjunker snittvärdet.\n"
+            "2. **Bedömer kupongens utdelningsprofil:** Om många storfavoriter ser ut att vinna blir utdelningen låg – då lönar det sig bättre att spela **100 unika rader med multiplikator** (t.ex. 10 kopior) än att köpa 1 000 olika rader. Om kupongen däremot är öppen och skrällvänlig lönar det sig med bredare täckning (t.ex. **2 200 kr**).\n"
+            "3. **Säsong & Vila-skydd:** Om omgången ligger utanför våra starka månader eller har för lågt totalt spelvärde sätter kalkylatorn **0 kr (VILA)** så att vi inte spelar bort kassan i onödan."
         )
 
 with flik_admin:
