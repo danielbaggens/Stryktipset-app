@@ -204,8 +204,142 @@ def _ladda_fran_excel_till_cache(spel_namn, cfg, nivaer, sedda_datum, max_budget
     except Exception:
         pass
     return excel_poster
-def uppdatera_historik_cache_till_idag(max_nya_per_spel=350, progress_bar=None):
+def synka_avslutade_omgangar_till_cache():
     cache_data = {}
+    if os.path.exists(CACHE_FIL):
+        try:
+            with open(CACHE_FIL, "r", encoding="utf-8") as f:
+                cache_data = json.load(f)
+        except Exception:
+            cache_data = {}
+
+    torr_data = las_torrspel_historik()
+    bev_lista = las_bevakningshistorik()
+    idag_str = date.today().isoformat()
+    karta_t = {"1": 0, "X": 1, "2": 2}
+    totalt_synkade = 0
+    ändrat_något = False
+    per_spel = {"Stryktipset": 0, "Europatipset": 0, "Topptipset": 0}
+
+    basta_bev = {}
+    for b in bev_lista:
+        nyck = (b.get("spel"), str(b.get("omgang")))
+        if nyck not in basta_bev or int(b.get("kvar_min", 999)) < int(basta_bev[nyck].get("kvar_min", 999)):
+            basta_bev[nyck] = b
+
+    for spel_namn, cfg in SPEL_KONFIG.items():
+        antal_m = cfg["matcher"]
+        detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
+        sp_obj = cache_data.setdefault(
+            spel_namn,
+            {"nivaer": list((100, 250, 500, 1000, 2200, 5000)), "poster": []}
+
+        )
+        nivaer = sorted({int(x) for x in sp_obj.get("nivaer", [100, 250, 500, 1000, 2200, 5000])})
+        sp_obj["nivaer"] = nivaer
+        max_budget = max(nivaer)
+
+        # Laga felaktiga år (t.ex. 5803-01-01 när omg=202008) och rensa ogiltiga poster
+        bef_poster = []
+        for p in sp_obj.get("poster", []):
+            d_fix = normalisera_historik_datum(p.get("datum"), p.get("omg"))
+            if not d_fix and str(p.get("omg", "")).isdigit() and len(str(p.get("omg"))) == 6:
+                d_fix = normalisera_historik_datum("", p.get("omg"))
+            if "2000-01-01" <= d_fix <= idag_str:
+                if p.get("datum") != d_fix:
+                    p["datum"] = d_fix
+                    p["manad"] = int(d_fix[5:7])
+                    ändrat_något = True
+                bef_poster.append(p)
+            else:
+                ändrat_något = True
+
+        sedda_omg = {int(p["omg"]) for p in bef_poster if str(p.get("omg")).isdigit()}
+
+        kandidat_omg = set()
+        for t_post in torr_data.values():
+            if t_post.get("spel") == spel_namn and str(t_post.get("omgang")).isdigit():
+                kandidat_omg.add(int(t_post["omgang"]))
+        for (sp_b, omg_b) in basta_bev.keys():
+            if sp_b == spel_namn and str(omg_b).isdigit():
+                kandidat_omg.add(int(omg_b))
+
+        nya_for_spel = []
+        for omg_nr in sorted(kandidat_omg):
+            if omg_nr in sedda_omg:
+                continue
+
+            facit_rad, utdelning = _hamta_utdelning_och_facit_for_cache(detalj_bas, omg_nr, antal_m)
+            if any(t not in ("1", "X", "2") for t in facit_rad):
+                continue
+            if antal_m == 13 and not any(utdelning[k] > 0 for k in (13, 12, 11, 10)):
+                continue
+            if antal_m == 8 and utdelning[8] <= 0:
+                continue
+
+            streck_m = None
+            datum_str = ""
+            bev_p = basta_bev.get((spel_namn, str(omg_nr)))
+            if bev_p and len(bev_p.get("streck", [])) == antal_m:
+                streck_m = np.array([[m["p1"], m["px"], m["p2"]] for m in bev_p["streck"]], dtype=np.float64)
+                datum_str = str(bev_p.get("spelstopp", ""))[:10]
+
+            if streck_m is None:
+                _, m_inf, str_api, _, _, stopp_dt = hamta_kupong_och_resultat(spel_namn, omg_nr, returnera_spelstopp=True)
+                if len(m_inf) == antal_m:
+                    streck_m = str_api
+                    if stopp_dt:
+                        datum_str = stopp_dt.date().isoformat()
+
+            if not datum_str:
+                t_p = torr_data.get(f"{spel_namn}_{omg_nr}", {})
+                datum_str = str(t_p.get("spelstopp", ""))[:10]
+
+            if streck_m is None or not ("2021-01-01" <= datum_str <= idag_str):
+                continue
+
+            valda_alla, snitt_ev = kor_super_reducering_app(spel_namn, streck_m, max_budget)
+            facit_num = np.array([karta_t[t] for t in facit_rad], dtype=np.uint8)
+            traffar_alla = np.sum(valda_alla == facit_num, axis=1)
+
+            vinster_dict = {}
+            for niv in nivaer:
+                tr_n = traffar_alla[:min(int(niv), len(traffar_alla))]
+                if antal_m == 13:
+                    v_tot = sum(int(np.sum(tr_n == k)) * utdelning[k] for k in (13, 12, 11, 10))
+                else:
+                    v_tot = int(np.sum(tr_n == 8)) * utdelning[8]
+                vinster_dict[str(niv)] = round(float(v_tot), 2)
+
+            nya_for_spel.append({
+                "omg": omg_nr,
+                "datum": datum_str,
+                "manad": int(datum_str[5:7]),
+                "ev": round(float(snitt_ev), 3),
+                "vinster": vinster_dict
+            })
+            sedda_omg.add(omg_nr)
+
+        if nya_for_spel or ändrat_något:
+            alla_p = nya_for_spel + bef_poster
+            alla_p.sort(key=lambda x: normalisera_historik_datum(x.get("datum"), x.get("omg")), reverse=True)
+            sp_obj["poster"] = alla_p
+            per_spel[spel_namn] = len(nya_for_spel)
+            totalt_synkade += len(nya_for_spel)
+
+    if totalt_synkade > 0 or ändrat_något:
+        with BEVAKNING_LAS:
+            with open(CACHE_FIL, "w", encoding="utf-8") as f:
+                json.dump(cache_data, f, ensure_ascii=False)
+        ladda_cache.clear()
+
+    return totalt_synkade, per_spel
+
+
+def uppdatera_historik_cache_till_idag(max_nya_per_spel=350, progress_bar=None):
+    synka_avslutade_omgangar_till_cache()
+    cache_data = {}
+
     if os.path.exists(CACHE_FIL):
         try:
             with open(CACHE_FIL, "r", encoding="utf-8") as f:
@@ -882,13 +1016,19 @@ def kor_en_bevakningskontroll():
                 "ev": round(snitt_ev, 3),
                 "beraknad_utd": round(utd_kr, 0),
                 "vinstchans_pct": round(chans_pct, 4),
-                "rekommendation": "GRÖNT LJUS" if ska_spelas else "VILA",
-                "streck": streck_detaljer
+                                "rekommendation": "GRÖNT LJUS" if ska_spelas else "VILA",
+                                "streck": streck_detaljer
             })
         except Exception:
             continue
+    try:
+        synka_avslutade_omgangar_till_cache()
+    except Exception:
+        pass
+
 
 def bakgrunds_bevakningsloop():
+
     while True:
         kor_en_bevakningskontroll()
         time.sleep(60)
