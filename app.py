@@ -116,7 +116,7 @@ def _hamta_utdelning_och_facit_for_cache(detalj_bas, omgang_nr, antal_m):
         pass
     return facit_rad, utdelning
 
-def uppdatera_historik_cache_till_idag(max_nya_per_spel=300, progress_bar=None):
+def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None):
     cache_data = {}
     if os.path.exists(CACHE_FIL):
         try:
@@ -128,6 +128,7 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=300, progress_bar=None):
     karta_t = {"1": 0, "X": 1, "2": 2}
     idag_str = date.today().isoformat()
     totalt_tillagda = 0
+    resultat_per_spel = {}
 
     for sp_idx, (spel_namn, cfg) in enumerate(SPEL_KONFIG.items()):
         antal_m = cfg["matcher"]
@@ -136,10 +137,12 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=300, progress_bar=None):
         nivaer = sorted({int(x) for x in sp_obj.get("nivaer", [100, 250, 500, 1000, 2200, 5000])})
         sp_obj["nivaer"] = nivaer
 
-        bef_poster = sp_obj.get("poster", [])
+        bef_poster = [
+            p for p in sp_obj.get("poster", [])
+            if "2000-01-01" <= normalisera_historik_datum(p.get("datum"), p.get("omg")) <= idag_str
+        ]
         sedda_datum = {normalisera_historik_datum(p.get("datum"), p.get("omg")) for p in bef_poster}
         sedda_omg = {int(p["omg"]) for p in bef_poster if str(p.get("omg")).isdigit() and int(p["omg"]) < 50000}
-        senaste_cache_datum = max((d for d in sedda_datum if d), default="2021-01-01")
 
         start_nr = 0
         try:
@@ -154,31 +157,48 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=300, progress_bar=None):
             pass
 
         if start_nr <= 0:
+            resultat_per_spel[spel_namn] = 0
             continue
 
         nya_poster = []
         max_budget = max(nivaer)
-        for steg in range(max_nya_per_spel):
+        antal_steg = 400 if antal_m == 13 else max_nya_per_spel
+        tomma_i_rad = 0
+
+        for steg in range(antal_steg):
             kand_nr = start_nr - steg
-            if kand_nr <= 0 or kand_nr in sedda_omg:
+            if kand_nr <= 0:
+                break
+            if kand_nr in sedda_omg:
                 continue
             if progress_bar is not None and steg % 5 == 0:
-                progress_bar.progress(min(1.0, (sp_idx + steg / max_nya_per_spel) / 3.0), text=f"Hämtar {spel_namn} omgång #{kand_nr}...")
+                progress_bar.progress(
+                    min(1.0, (sp_idx + steg / antal_steg) / 3.0),
+                    text=f"Hämtar {spel_namn} #{kand_nr} ({len(nya_poster)} nya hittade)..."
+                )
             try:
-                r_d = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=8)
+                r_d = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=6)
                 if r_d.status_code != 200:
+                    tomma_i_rad += 1
+                    if tomma_i_rad >= 25:
+                        break
                     continue
                 draw = r_d.json().get("draw", {})
                 events = draw.get("drawEvents", [])[:antal_m]
                 if len(events) < antal_m:
+                    tomma_i_rad += 1
+                    if tomma_i_rad >= 25:
+                        break
                     continue
+
+                tomma_i_rad = 0
                 st_dt = tolka_spelstopp(draw.get("closeTime") or draw.get("regCloseTime"))
                 if st_dt is None:
                     continue
                 d_str = st_dt.date().isoformat()
                 if d_str > idag_str:
                     continue
-                if d_str < senaste_cache_datum and len(sedda_omg) > 20:
+                if d_str < "2021-01-01":
                     break
                 if d_str in sedda_datum:
                     continue
@@ -216,16 +236,16 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=300, progress_bar=None):
             except Exception:
                 continue
 
-        if nya_poster:
-            alla_poster = nya_poster + bef_poster
-            alla_poster.sort(key=lambda x: normalisera_historik_datum(x.get("datum"), x.get("omg")), reverse=True)
-            sp_obj["poster"] = alla_poster
-            totalt_tillagda += len(nya_poster)
+        alla_poster = nya_poster + bef_poster
+        alla_poster.sort(key=lambda x: normalisera_historik_datum(x.get("datum"), x.get("omg")), reverse=True)
+        sp_obj["poster"] = alla_poster
+        resultat_per_spel[spel_namn] = len(nya_poster)
+        totalt_tillagda += len(nya_poster)
 
     with open(CACHE_FIL, "w", encoding="utf-8") as f:
         json.dump(cache_data, f, ensure_ascii=False)
     ladda_cache.clear()
-    return totalt_tillagda
+    return totalt_tillagda, resultat_per_spel
 
 @st.cache_data
 def ladda_cache():
@@ -2227,9 +2247,9 @@ with flik_admin:
         with col_h1:
             if st.button("📥 Uppdatera hela historikdatabasen (2021 → idag) för alla 3 spel", type="primary", key="upd_hist_idag"):
                 p_bar = st.progress(0.0, text="Startar hämtning av historiska omgångar fram till idag...")
-                antal_nya = uppdatera_historik_cache_till_idag(max_nya_per_spel=320, progress_bar=p_bar)
+                antal_nya, per_sp = uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=p_bar)
                 p_bar.empty()
-                st.success(f"Klart! **{antal_nya} nya omgångar** har hämtats, reducerats, rättats mot facit och lagts till i månadstabellerna och spelkalendern fram till idag!")
+                st.success(f"Klart! **{antal_nya} nya omgångar** tillagda (Stryktipset: {per_sp.get('Stryktipset', 0)} st, Europatipset: {per_sp.get('Europatipset', 0)} st, Topptipset: {per_sp.get('Topptipset', 0)} st)!")
                 st.rerun()
         with col_h2:
             if os.path.exists(CACHE_FIL):
