@@ -177,17 +177,28 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None)
                     text=f"Hämtar {spel_namn} #{kand_nr} ({len(nya_poster)} nya hittade)..."
                 )
             try:
-                r_d = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=6)
-                if r_d.status_code != 200:
-                    tomma_i_rad += 1
-                    if tomma_i_rad >= 25:
+                url_lista = (
+                    list((
+                        "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws",
+                        "https://api.spela." + "svenskaspel.se/draw/1/topptipsetextra/draws",
+                        "https://api.spela." + "svenskaspel.se/draw/1/topptipsetstryk/draws",
+                        "https://api.spela." + "svenskaspel.se/draw/1/topptipseteuropa/draws",
+                    ))
+                    if spel_namn == "Topptipset"
+                    else list((cfg["api"],))
+                )
+                draw = {}
+                aktiv_bas = url_lista[0]
+                for bas_u in url_lista:
+                    r_d = requests.get(f"{bas_u}/{kand_nr}", headers=HEADERS, timeout=5)
+                    if r_d.status_code == 200 and r_d.json().get("draw", {}).get("drawEvents"):
+                        draw = r_d.json().get("draw", {})
+                        aktiv_bas = bas_u
                         break
-                    continue
-                draw = r_d.json().get("draw", {})
                 events = draw.get("drawEvents", [])[:antal_m]
                 if len(events) < antal_m:
                     tomma_i_rad += 1
-                    if tomma_i_rad >= 25:
+                    if tomma_i_rad >= 35:
                         break
                     continue
 
@@ -203,7 +214,8 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None)
                 if d_str in sedda_datum:
                     continue
 
-                facit_rad, utdelning = _hamta_utdelning_och_facit_for_cache(detalj_bas, kand_nr, antal_m)
+                facit_rad, utdelning = _hamta_utdelning_och_facit_for_cache(aktiv_bas, kand_nr, antal_m)
+
                 if any(t not in ("1", "X", "2") for t in facit_rad):
                     continue
 
@@ -2243,14 +2255,23 @@ with flik_admin:
     losen = st.text_input("Ange spelläggarlösenord", type="password")
     if losen == ADMIN_LOSENORD:
         st.success("Inloggad som spelläggare")
+        if "hist_upd_msg" in st.session_state:
+            st.success(st.session_state["hist_upd_msg"])
+
         col_h1, col_h2 = st.columns(2)
         with col_h1:
             if st.button("📥 Uppdatera hela historikdatabasen (2021 → idag) för alla 3 spel", type="primary", key="upd_hist_idag"):
                 p_bar = st.progress(0.0, text="Startar hämtning av historiska omgångar fram till idag...")
                 antal_nya, per_sp = uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=p_bar)
                 p_bar.empty()
-                st.success(f"Klart! **{antal_nya} nya omgångar** tillagda (Stryktipset: {per_sp.get('Stryktipset', 0)} st, Europatipset: {per_sp.get('Europatipset', 0)} st, Topptipset: {per_sp.get('Topptipset', 0)} st)!")
+                st.session_state["hist_upd_msg"] = (
+                    f"Klart! **{antal_nya} nya omgångar** tillagda "
+                    f"(Stryktipset: {per_sp.get('Stryktipset', 0)} st, "
+                    f"Europatipset: {per_sp.get('Europatipset', 0)} st, "
+                    f"Topptipset: {per_sp.get('Topptipset', 0)} st)!"
+                )
                 st.rerun()
+
         with col_h2:
             if os.path.exists(CACHE_FIL):
                 with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
