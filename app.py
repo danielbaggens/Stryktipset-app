@@ -116,7 +116,95 @@ def _hamta_utdelning_och_facit_for_cache(detalj_bas, omgang_nr, antal_m):
         pass
     return facit_rad, utdelning
 
-def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None):
+def _ladda_fran_excel_till_cache(spel_namn, cfg, nivaer, sedda_datum, max_budget):
+    excel_fil = cfg["fil"]
+    antal_m = cfg["matcher"]
+    karta_t = {"1": 0, "X": 1, "2": 2}
+    idag_str = date.today().isoformat()
+    excel_poster = []
+
+    if not os.path.exists(excel_fil):
+        return excel_poster
+
+    try:
+        wb = openpyxl.load_workbook(excel_fil, data_only=True, read_only=True)
+        ws = wb["Historik"]
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if not row or len(row) < 9:
+                continue
+            if spel_namn == "Stryktipset":
+                raw_d = row[0]
+                rad = str(row[1] or "").strip().upper()
+                if len(rad) != 13:
+                    continue
+                s1 = [float(x) for x in str(row[6]).split(",")]
+                sx = [float(x) for x in str(row[7]).split(",")]
+                s2 = [float(x) for x in str(row[8]).split(",")]
+                utd_map = {
+                    13: float(row[2] or 0),
+                    12: float(row[3] or 0),
+                    11: float(row[4] or 0),
+                    10: float(row[5] or 0),
+                }
+                omg_val = str(row[9]).strip() if len(row) > 9 and row[9] is not None else ""
+            else:
+                if len(row) < 11:
+                    continue
+                raw_d = row[0]
+                omg_val = str(row[1] or "").strip()
+                rad = str(row[2] or "").strip().upper()
+                if len(rad) != antal_m:
+                    continue
+                s1 = [float(x) for x in str(row[8]).split(",")]
+                sx = [float(x) for x in str(row[9]).split(",")]
+                s2 = [float(x) for x in str(row[10]).split(",")]
+                if antal_m == 13:
+                    utd_map = {
+                        13: float(row[3] or 0),
+                        12: float(row[4] or 0),
+                        11: float(row[5] or 0),
+                        10: float(row[6] or 0),
+                    }
+                else:
+                    utd_map = {8: float(row[7] or 0)}
+
+            if isinstance(raw_d, datetime):
+                d_str = raw_d.date().isoformat()
+            elif isinstance(raw_d, date):
+                d_str = raw_d.isoformat()
+            else:
+                d_str = normalisera_historik_datum(raw_d, omg_val)
+
+            if not d_str or d_str < "2015-01-01" or d_str > idag_str or d_str in sedda_datum:
+                continue
+
+            streck_m = np.column_stack([s1, sx, s2]).astype(np.float64)
+            valda_alla, _ = kor_super_reducering_app(spel_namn, streck_m, max_budget)
+            facit_num = np.array([karta_t[t] for t in rad], dtype=np.uint8)
+            traffar_alla = np.sum(valda_alla == facit_num, axis=1)
+
+            vinster_dict = {}
+            for niv in nivaer:
+                tr_n = traffar_alla[:min(int(niv), len(traffar_alla))]
+                if antal_m == 13:
+                    v_tot = sum(int(np.sum(tr_n == k)) * utd_map[k] for k in (13, 12, 11, 10))
+                else:
+                    v_tot = int(np.sum(tr_n == 8)) * utd_map[8]
+                vinster_dict[str(niv)] = round(float(v_tot), 2)
+
+            omg_clean = int(omg_val) if omg_val.isdigit() else int(d_str[:4] + f"{date.fromisoformat(d_str).isocalendar()[1]:02d}")
+            excel_poster.append({
+                "omg": omg_clean,
+                "datum": d_str,
+                "manad": int(d_str[5:7]),
+                "vinster": vinster_dict
+            })
+            sedda_datum.add(d_str)
+        wb.close()
+    except Exception:
+        pass
+    return excel_poster
+def uppdatera_historik_cache_till_idag(max_nya_per_spel=350, progress_bar=None):
     cache_data = {}
     if os.path.exists(CACHE_FIL):
         try:
@@ -132,10 +220,10 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None)
 
     for sp_idx, (spel_namn, cfg) in enumerate(SPEL_KONFIG.items()):
         antal_m = cfg["matcher"]
-        detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
         sp_obj = cache_data.setdefault(spel_namn, {"nivaer": list((100, 250, 500, 1000, 2200, 5000)), "poster": []})
-        nivaer = sorted({int(x) for x in sp_obj.get("nivaer", [100, 250, 500, 1000, 2200, 5000])})
+        nivaer = sorted({int(x) for x in sp_obj.get("nivaer", list((100, 250, 500, 1000, 2200, 5000)))})
         sp_obj["nivaer"] = nivaer
+        max_budget = max(nivaer)
 
         bef_poster = [
             p for p in sp_obj.get("poster", [])
@@ -144,109 +232,105 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None)
         sedda_datum = {normalisera_historik_datum(p.get("datum"), p.get("omg")) for p in bef_poster}
         sedda_omg = {int(p["omg"]) for p in bef_poster if str(p.get("omg")).isdigit() and int(p["omg"]) < 50000}
 
-        start_nr = 0
-        try:
-            r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=8)
-            if r_nu.status_code == 200 and r_nu.json().get("draws"):
-                start_nr = int(r_nu.json()["draws"][0].get("drawNumber", 0))
-            if start_nr == 0:
-                r_res = requests.get(f"{detalj_bas}/results", headers=HEADERS, timeout=8)
-                if r_res.status_code == 200 and r_res.json().get("results"):
-                    start_nr = int(r_res.json()["results"][0].get("drawNumber", 0))
-        except Exception:
-            pass
+        if progress_bar is not None:
+            progress_bar.progress(min(1.0, sp_idx / 3.0), text=f"Läser in Excel-historik för {spel_namn}...")
 
-        if start_nr <= 0:
-            resultat_per_spel[spel_namn] = 0
-            continue
+        nya_poster = _ladda_fran_excel_till_cache(spel_namn, cfg, nivaer, sedda_datum, max_budget)
 
-        nya_poster = []
-        max_budget = max(nivaer)
-        antal_steg = 400 if antal_m == 13 else max_nya_per_spel
-        tomma_i_rad = 0
-
-        for steg in range(antal_steg):
-            kand_nr = start_nr - steg
-            if kand_nr <= 0:
-                break
-            if kand_nr in sedda_omg:
-                continue
-            if progress_bar is not None and steg % 5 == 0:
-                progress_bar.progress(
-                    min(1.0, (sp_idx + steg / antal_steg) / 3.0),
-                    text=f"Hämtar {spel_namn} #{kand_nr} ({len(nya_poster)} nya hittade)..."
-                )
+        api_baser = (
+            list((
+                "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws",
+                "https://api.spela." + "svenskaspel.se/draw/1/topptipsetextra/draws",
+                "https://api.spela." + "svenskaspel.se/draw/1/topptipsetstryk/draws",
+                "https://api.spela." + "svenskaspel.se/draw/1/topptipseteuropa/draws",
+            ))
+            if spel_namn == "Topptipset"
+            else list((cfg["api"],))
+        )
+        for bas_idx, bas_u in enumerate(api_baser):
+            start_nr = 0
             try:
-                url_lista = (
-                    list((
-                        "https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws",
-                        "https://api.spela." + "svenskaspel.se/draw/1/topptipsetextra/draws",
-                        "https://api.spela." + "svenskaspel.se/draw/1/topptipsetstryk/draws",
-                        "https://api.spela." + "svenskaspel.se/draw/1/topptipseteuropa/draws",
-                    ))
-                    if spel_namn == "Topptipset"
-                    else list((cfg["api"],))
-                )
-                draw = {}
-                aktiv_bas = url_lista[0]
-                for bas_u in url_lista:
-                    r_d = requests.get(f"{bas_u}/{kand_nr}", headers=HEADERS, timeout=5)
-                    if r_d.status_code == 200 and r_d.json().get("draw", {}).get("drawEvents"):
-                        draw = r_d.json().get("draw", {})
-                        aktiv_bas = bas_u
-                        break
-                events = draw.get("drawEvents", [])[:antal_m]
-                if len(events) < antal_m:
-                    tomma_i_rad += 1
-                    if tomma_i_rad >= 35:
-                        break
-                    continue
-
-                tomma_i_rad = 0
-                st_dt = tolka_spelstopp(draw.get("closeTime") or draw.get("regCloseTime"))
-                if st_dt is None:
-                    continue
-                d_str = st_dt.date().isoformat()
-                if d_str > idag_str:
-                    continue
-                if d_str < "2021-01-01":
-                    break
-                if d_str in sedda_datum:
-                    continue
-
-                facit_rad, utdelning = _hamta_utdelning_och_facit_for_cache(aktiv_bas, kand_nr, antal_m)
-
-                if any(t not in ("1", "X", "2") for t in facit_rad):
-                    continue
-
-                streck_m = np.zeros((antal_m, 3), dtype=np.float64)
-                for idx, ev in enumerate(events):
-                    sf = ev.get("svenskaFolket", {})
-                    streck_m[idx] = [float(sf.get("one", 33)), float(sf.get("x", 33)), float(sf.get("two", 34))]
-
-                valda_alla, _ = kor_super_reducering_app(spel_namn, streck_m, max_budget)
-                facit_num = np.array([karta_t[t] for t in facit_rad], dtype=np.uint8)
-                traffar_alla = np.sum(valda_alla == facit_num, axis=1)
-
-                vinster_dict = {}
-                for niv in nivaer:
-                    tr_n = traffar_alla[:min(int(niv), len(traffar_alla))]
-                    if antal_m == 13:
-                        v_tot = sum(int(np.sum(tr_n == k)) * utdelning[k] for k in (13, 12, 11, 10))
-                    else:
-                        v_tot = int(np.sum(tr_n == 8)) * utdelning[8]
-                    vinster_dict[str(niv)] = round(float(v_tot), 2)
-
-                nya_poster.append({
-                    "omg": kand_nr,
-                    "datum": d_str,
-                    "manad": st_dt.month,
-                    "vinster": vinster_dict
-                })
-                sedda_datum.add(d_str)
-                sedda_omg.add(kand_nr)
+                r_nu = requests.get(bas_u, headers=HEADERS, timeout=6)
+                if r_nu.status_code == 200 and r_nu.json().get("draws"):
+                    start_nr = int(r_nu.json()["draws"][0].get("drawNumber", 0))
+                if start_nr == 0:
+                    r_res = requests.get(f"{bas_u}/results", headers=HEADERS, timeout=6)
+                    if r_res.status_code == 200 and r_res.json().get("results"):
+                        start_nr = int(r_res.json()["results"][0].get("drawNumber", 0))
             except Exception:
+                pass
+
+            if start_nr <= 0:
                 continue
+
+            tomma_i_rad = 0
+            steg_grans = 150 if spel_namn == "Topptipset" else max_nya_per_spel
+            for steg in range(steg_grans):
+                kand_nr = start_nr - steg
+                if kand_nr <= 0:
+                    break
+                if (spel_namn != "Topptipset") and (kand_nr in sedda_omg):
+                    continue
+                if progress_bar is not None and steg % 5 == 0:
+                    progress_bar.progress(
+                        min(1.0, (sp_idx + (bas_idx + steg / steg_grans) / len(api_baser)) / 3.0),
+                        text=f"Hämtar {spel_namn} #{kand_nr} ({len(nya_poster)} nya totalt)..."
+                    )
+                try:
+                    r_d = requests.get(f"{bas_u}/{kand_nr}", headers=HEADERS, timeout=5)
+                    if r_d.status_code != 200:
+                        tomma_i_rad += 1
+                        if tomma_i_rad >= 15:
+                            break
+                        continue
+                    draw = r_d.json().get("draw", {})
+                    events = draw.get("drawEvents", [])[:antal_m]
+                    if len(events) < antal_m:
+                        tomma_i_rad += 1
+                        if tomma_i_rad >= 15:
+                            break
+                        continue
+
+                    tomma_i_rad = 0
+                    st_dt = tolka_spelstopp(draw.get("closeTime") or draw.get("regCloseTime"))
+                    if st_dt is None:
+                        continue
+                    d_str = st_dt.date().isoformat()
+                    if d_str > idag_str or d_str < "2021-01-01" or d_str in sedda_datum:
+                        continue
+
+                    facit_rad, utdelning = _hamta_utdelning_och_facit_for_cache(bas_u, kand_nr, antal_m)
+                    if any(t not in ("1", "X", "2") for t in facit_rad):
+                        continue
+
+                    streck_m = np.zeros((antal_m, 3), dtype=np.float64)
+                    for idx, ev in enumerate(events):
+                        sf = ev.get("svenskaFolket", {})
+                        streck_m[idx] = [float(sf.get("one", 33)), float(sf.get("x", 33)), float(sf.get("two", 34))]
+
+                    valda_alla, _ = kor_super_reducering_app(spel_namn, streck_m, max_budget)
+                    facit_num = np.array([karta_t[t] for t in facit_rad], dtype=np.uint8)
+                    traffar_alla = np.sum(valda_alla == facit_num, axis=1)
+
+                    vinster_dict = {}
+                    for niv in nivaer:
+                        tr_n = traffar_alla[:min(int(niv), len(traffar_alla))]
+                        if antal_m == 13:
+                            v_tot = sum(int(np.sum(tr_n == k)) * utdelning[k] for k in (13, 12, 11, 10))
+                        else:
+                            v_tot = int(np.sum(tr_n == 8)) * utdelning[8]
+                        vinster_dict[str(niv)] = round(float(v_tot), 2)
+
+                    nya_poster.append({
+                        "omg": kand_nr,
+                        "datum": d_str,
+                        "manad": st_dt.month,
+                        "vinster": vinster_dict
+                    })
+                    sedda_datum.add(d_str)
+                    sedda_omg.add(kand_nr)
+                except Exception:
+                    continue
 
         alla_poster = nya_poster + bef_poster
         alla_poster.sort(key=lambda x: normalisera_historik_datum(x.get("datum"), x.get("omg")), reverse=True)
@@ -258,6 +342,7 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=None)
         json.dump(cache_data, f, ensure_ascii=False)
     ladda_cache.clear()
     return totalt_tillagda, resultat_per_spel
+
 
 @st.cache_data
 def ladda_cache():
