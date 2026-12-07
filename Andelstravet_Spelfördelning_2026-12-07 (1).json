@@ -1,0 +1,802 @@
+[
+  {
+    "tidpunkt": "2026-12-07T16:23:27+01:00",
+    "klockslag": "2026-12-07 16:23",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 155,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.272,
+    "beraknad_utd": 3466.0,
+    "vinstchans_pct": 1.9392,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 50.0,
+        "px": 30.0,
+        "p2": 20.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 79.0,
+        "px": 14.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 12.0,
+        "px": 23.0,
+        "p2": 65.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 79.0,
+        "px": 14.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 47.0,
+        "px": 31.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 51.0,
+        "px": 28.0,
+        "p2": 21.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 24.0,
+        "px": 31.0,
+        "p2": 45.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 33.0,
+        "px": 28.0,
+        "p2": 39.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T15:22:54+01:00",
+    "klockslag": "2026-12-07 15:22",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 216,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.263,
+    "beraknad_utd": 3384.0,
+    "vinstchans_pct": 2.0903,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 51.0,
+        "px": 30.0,
+        "p2": 19.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 79.0,
+        "px": 14.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 12.0,
+        "px": 22.0,
+        "p2": 66.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 79.0,
+        "px": 14.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 48.0,
+        "px": 31.0,
+        "p2": 21.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 50.0,
+        "px": 29.0,
+        "p2": 21.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 24.0,
+        "px": 31.0,
+        "p2": 45.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 33.0,
+        "px": 29.0,
+        "p2": 38.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T14:22:21+01:00",
+    "klockslag": "2026-12-07 14:22",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 276,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.291,
+    "beraknad_utd": 3266.0,
+    "vinstchans_pct": 2.0855,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 52.0,
+        "px": 30.0,
+        "p2": 18.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 80.0,
+        "px": 13.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 11.0,
+        "px": 22.0,
+        "p2": 67.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 78.0,
+        "px": 14.0,
+        "p2": 8.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 48.0,
+        "px": 31.0,
+        "p2": 21.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 49.0,
+        "px": 29.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 24.0,
+        "px": 31.0,
+        "p2": 45.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 33.0,
+        "px": 29.0,
+        "p2": 38.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T13:21:47+01:00",
+    "klockslag": "2026-12-07 13:21",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 337,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.29,
+    "beraknad_utd": 3740.0,
+    "vinstchans_pct": 1.9135,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 52.0,
+        "px": 29.0,
+        "p2": 19.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 80.0,
+        "px": 13.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 11.0,
+        "px": 21.0,
+        "p2": 68.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 77.0,
+        "px": 15.0,
+        "p2": 8.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 47.0,
+        "px": 31.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 48.0,
+        "px": 30.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 24.0,
+        "px": 31.0,
+        "p2": 45.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 34.0,
+        "px": 28.0,
+        "p2": 38.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T12:21:15+01:00",
+    "klockslag": "2026-12-07 12:21",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 397,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.308,
+    "beraknad_utd": 4226.0,
+    "vinstchans_pct": 1.8457,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 53.0,
+        "px": 29.0,
+        "p2": 18.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 80.0,
+        "px": 13.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 11.0,
+        "px": 20.0,
+        "p2": 69.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 77.0,
+        "px": 15.0,
+        "p2": 8.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 47.0,
+        "px": 31.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 47.0,
+        "px": 30.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 25.0,
+        "px": 31.0,
+        "p2": 44.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 34.0,
+        "px": 29.0,
+        "p2": 37.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T11:20:42+01:00",
+    "klockslag": "2026-12-07 11:20",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 458,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.342,
+    "beraknad_utd": 4160.0,
+    "vinstchans_pct": 1.7966,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 53.0,
+        "px": 29.0,
+        "p2": 18.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 81.0,
+        "px": 13.0,
+        "p2": 6.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 10.0,
+        "px": 20.0,
+        "p2": 70.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 76.0,
+        "px": 16.0,
+        "p2": 8.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 47.0,
+        "px": 31.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 46.0,
+        "px": 30.0,
+        "p2": 24.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 26.0,
+        "px": 31.0,
+        "p2": 43.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 33.0,
+        "px": 30.0,
+        "p2": 37.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T10:20:08+01:00",
+    "klockslag": "2026-12-07 10:20",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 518,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.38,
+    "beraknad_utd": 4259.0,
+    "vinstchans_pct": 1.7431,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 55.0,
+        "px": 28.0,
+        "p2": 17.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 82.0,
+        "px": 12.0,
+        "p2": 6.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 9.0,
+        "px": 19.0,
+        "p2": 72.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 74.0,
+        "px": 17.0,
+        "p2": 9.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 47.0,
+        "px": 30.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 44.0,
+        "px": 31.0,
+        "p2": 25.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 27.0,
+        "px": 31.0,
+        "p2": 42.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 33.0,
+        "px": 30.0,
+        "p2": 37.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T09:19:41+01:00",
+    "klockslag": "2026-12-07 09:19",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 579,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.371,
+    "beraknad_utd": 3971.0,
+    "vinstchans_pct": 1.8625,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 56.0,
+        "px": 27.0,
+        "p2": 17.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 82.0,
+        "px": 11.0,
+        "p2": 7.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 9.0,
+        "px": 17.0,
+        "p2": 74.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 72.0,
+        "px": 19.0,
+        "p2": 9.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 46.0,
+        "px": 30.0,
+        "p2": 24.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 41.0,
+        "px": 32.0,
+        "p2": 27.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 28.0,
+        "px": 30.0,
+        "p2": 42.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 34.0,
+        "px": 30.0,
+        "p2": 36.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T08:19:13+01:00",
+    "klockslag": "2026-12-07 08:19",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 639,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.326,
+    "beraknad_utd": 3962.0,
+    "vinstchans_pct": 1.8925,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 56.0,
+        "px": 27.0,
+        "p2": 17.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 83.0,
+        "px": 11.0,
+        "p2": 6.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 8.0,
+        "px": 16.0,
+        "p2": 76.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 72.0,
+        "px": 19.0,
+        "p2": 9.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 45.0,
+        "px": 30.0,
+        "p2": 25.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 39.0,
+        "px": 32.0,
+        "p2": 29.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 29.0,
+        "px": 30.0,
+        "p2": 41.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 34.0,
+        "px": 30.0,
+        "p2": 36.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-07T07:18:45+01:00",
+    "klockslag": "2026-12-07 07:18",
+    "spel": "Topptipset",
+    "omgang": 4483,
+    "spelstopp": "2026-12-07 18:59",
+    "kvar_min": 700,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.37,
+    "beraknad_utd": 3541.0,
+    "vinstchans_pct": 2.0438,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Fiorentin - Cagliari",
+        "p1": 56.0,
+        "px": 26.0,
+        "p2": 18.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Sevilla - Málaga",
+        "p1": 83.0,
+        "px": 11.0,
+        "p2": 6.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Hibernian - Rangers",
+        "p1": 9.0,
+        "px": 16.0,
+        "p2": 75.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Viborg - Sönderjys",
+        "p1": 71.0,
+        "px": 19.0,
+        "p2": 10.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "FC Alverc - Moreirens",
+        "p1": 44.0,
+        "px": 30.0,
+        "p2": 26.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Wisla Plo - WKS Slask",
+        "p1": 38.0,
+        "px": 32.0,
+        "p2": 30.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Rodez - Reims",
+        "p1": 30.0,
+        "px": 30.0,
+        "p2": 40.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Dordrecht - Vitesse",
+        "p1": 34.0,
+        "px": 29.0,
+        "p2": 37.0,
+        "status": "Inte startat"
+      }
+    ]
+  }
+]
