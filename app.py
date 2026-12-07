@@ -337,8 +337,9 @@ def synka_avslutade_omgangar_till_cache():
 
 
 def uppdatera_historik_cache_till_idag(max_nya_per_spel=350, progress_bar=None):
-    synka_avslutade_omgangar_till_cache()
+    synk_tot, synk_per_sp = synka_avslutade_omgangar_till_cache()
     cache_data = {}
+
 
     if os.path.exists(CACHE_FIL):
         try:
@@ -469,8 +470,10 @@ def uppdatera_historik_cache_till_idag(max_nya_per_spel=350, progress_bar=None):
         alla_poster = nya_poster + bef_poster
         alla_poster.sort(key=lambda x: normalisera_historik_datum(x.get("datum"), x.get("omg")), reverse=True)
         sp_obj["poster"] = alla_poster
-        resultat_per_spel[spel_namn] = len(nya_poster)
-        totalt_tillagda += len(nya_poster)
+        antal_for_sp = len(nya_poster) + synk_per_sp.get(spel_namn, 0)
+        resultat_per_spel[spel_namn] = antal_for_sp
+        totalt_tillagda += antal_for_sp
+
 
     with open(CACHE_FIL, "w", encoding="utf-8") as f:
         json.dump(cache_data, f, ensure_ascii=False)
@@ -2655,17 +2658,17 @@ with flik_admin:
                     if m_inf_t and str(omg_t).isdigit():
                         skapa_och_spara_torrspel_for_omgang(sp_n, omg_t, str_t, stopp_t, tvinga=True, tidpunkt_etikett="5min_fore")
                 st.success("Klart! Torrspelsfiler för 100, 300, 500, 1 000, 2 200, 3 000 och 5 000 kr är nu publicerade under fliken '🧪 Torrspel & Tidsanalys'!")
-            if os.path.exists(TORRSPEL_FIL):
-                with open(TORRSPEL_FIL, "r", encoding="utf-8") as f_torr_dl:
-                    torr_json_str = f_torr_dl.read()
-                antal_torr_sp = len(las_torrspel_historik())
+            torr_data_dl = las_torrspel_historik()
+            if torr_data_dl:
                 st.download_button(
-                    f"💾 Ladda ner torrspel_historik.json ({antal_torr_sp} omgångar – spara på GitHub)",
-                    data=torr_json_str,
+                    f"💾 Ladda ner torrspel_historik.json ({len(torr_data_dl)} omgångar – spara på GitHub)",
+                    data=json.dumps(torr_data_dl, ensure_ascii=False, indent=2),
                     file_name="torrspel_historik.json",
                     mime="application/json",
                     key="dl_torr_json"
                 )
+            else:
+                st.caption("ℹ️ `torrspel_historik.json` är tom just nu – klicka på knappen **🧪 Skapa & publicera torrspel NU** ovan så skapas filen och nedladdningsknappen dyker upp direkt!")
 
         with col_btn2:
             filter_bev_spel = st.selectbox("Visa historik för spelform:", ["Alla spel", "Stryktipset", "Europatipset", "Topptipset"], key="filt_bev")
