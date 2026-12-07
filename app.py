@@ -18,6 +18,25 @@ st.set_page_config(
     layout="wide",
 )
 
+st.markdown(
+    """
+    <style>
+    @media (max-width: 768px) {
+        .block-container {
+            padding-left: 0.7rem !important;
+            padding-right: 0.7rem !important;
+            padding-top: 1.2rem !important;
+        }
+        h1 { font-size: 1.45rem !important; }
+        h2 { font-size: 1.25rem !important; }
+        h3 { font-size: 1.1rem !important; }
+        table { font-size: 11px !important; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
 SV_TZ = ZoneInfo("Europe/Stockholm")
 ADMIN_LOSENORD = "SifferboStryktipset"
 LAG_NAMN = "Andelstravet"
