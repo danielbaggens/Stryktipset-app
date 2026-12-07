@@ -653,6 +653,87 @@ def kor_super_reducering_app(spel_namn, streck_m, max_budget):
                 if len(valda_idx) >= max_budget:
                     break
     return sorterade[valda_idx], snitt_ev
+def berakna_optimal_insats_live(spel_namn, streck_m, manad_nr):
+    cfg = SPEL_KONFIG[spel_namn]
+    antal_m = cfg["matcher"]
+    ar_guld = manad_nr in cfg["guld_manader"]
+    kandidat_nivaer = [100, 250, 500, 1000, 2200, 3000, 5000] if antal_m == 13 else [100, 250, 500, 1000]
+
+    # Kör en snabb körning på maxbeloppet eftersom de första N raderna motsvarar respektive nivå
+    max_kand = max(kandidat_nivaer)
+    valda_alla, _ = kor_super_reducering_app(spel_namn, streck_m, max_kand)
+    if len(valda_alla) == 0:
+        return 0, 1, 0.0, 0.0, "🔴 VILA", "Ingen kupongdata tillgänglig."
+
+    rader_bas, byten_bas, varde_kvot, *_ = ladda_modell_och_grundmatris(spel_namn)
+    match_idx = np.arange(antal_m)
+    rad_streck_alla = streck_m[match_idx, valda_alla]
+    p_int_alla = np.clip(np.rint(rad_streck_alla).astype(int), 0, 100)
+    ev_per_rad = np.exp(np.sum(np.log(np.maximum(varde_kvot[valda_alla, p_int_alla], 0.2)), axis=1))
+    sann_per_rad = np.prod(rad_streck_alla / 100.0, axis=1)
+
+    utd_faktor = 0.65 if antal_m == 13 else 0.725
+    basta_score = -1e9
+    basta_info = None
+
+    for niv in kandidat_nivaer:
+        n_eff = min(int(niv), len(valda_alla))
+        if n_eff <= 0:
+            continue
+        snitt_ev_n = float(np.mean(ev_per_rad[:n_eff]))
+        chans_n = float(np.sum(sann_per_rad[:n_eff]))
+        median_utd_n = float(np.median(1.0 / np.maximum(sann_per_rad[:n_eff], 1e-9))) * utd_faktor
+
+        # Uppskattad förväntad ROI (%) utifrån EV, träffchans och utdelningsnivå
+        utd_tak_faktor = min(1.35, max(0.55, median_utd_n / (150000.0 if antal_m == 13 else 2500.0)))
+        forvantad_roi_pct = snitt_ev_n * 100.0 * (0.85 + 0.25 * utd_tak_faktor)
+        if ar_guld:
+            forvantad_roi_pct *= 1.12
+
+        # Poängsätt avkastning per krona + täckningsbonus när utdelningen är hög
+        score = forvantad_roi_pct + (chans_n * median_utd_n / max(niv, 1)) * 12.0
+        if antal_m == 8 and niv > 250:
+            score -= 18.0  # Topptipset (bara 8 rätt) straffas vid för breda system
+        if spel_namn == "Europatipset" and niv > 500:
+            score -= 12.0  # Europatipset presterar bäst koncentrerat + multiplikator
+
+        if score > basta_score:
+            basta_score = score
+            basta_info = (niv, snitt_ev_n, forvantad_roi_pct, median_utd_n)
+
+    opt_unika, opt_ev, est_roi, est_utd = basta_info
+    _, ev_std = kor_super_reducering_app(spel_namn, streck_m, cfg["default_budget"])
+    ska_spelas = (ev_std >= cfg["ev_grans"]) or (ar_guld and ev_std >= 1.00) or (opt_ev >= cfg["ev_grans"] + 0.05)
+
+    if not ska_spelas:
+        motivering = (
+            f"Kupongen är för hårt favoritstreckad just nu (EV {opt_ev:.2f}x, ber. utdelning ca {est_utd:,.0f} kr). "
+            f"Optimal insats är **0 kr (VILA)** – spara kassan!"
+        ).replace(",", " ")
+        return 0, 1, opt_ev, est_roi, "🔴 VILA (0 kr)", motivering
+
+    # Föreslå multiplikator om koncentrerat 100-kronorssystem är bäst men bolaget normalt spelar större
+    rek_mult = 1
+    if opt_unika == 100 and spel_namn == "Europatipset":
+        rek_mult = 10
+        motivering = (
+            f"Högst avkastning per krona fås på **100 unika rader** (EV **{opt_ev:.2f}x**, est. ROI **{est_roi:.0f} %**). "
+            f"Vill bolaget satsa 1 000 kr: kör **100 rader × 10 kopior** istället för 1 000 svagare rader!"
+        )
+    elif opt_unika == 100 and spel_namn == "Topptipset":
+        rek_mult = 5
+        motivering = (
+            f"Eftersom bara 8 rätt ger utdelning ger **100 unika rader** (EV **{opt_ev:.2f}x**, est. ROI **{est_roi:.0f} %**) bäst träffvärde. "
+            f"Kör **100 kr** (eller **100 rader × 5 kopior = 500 kr**)."
+        )
+    else:
+        motivering = (
+            f"Kupongens streckfördelning & höga utdelningspotential (ca {est_utd:,.0f} kr) gör **{opt_unika:,} unika rader** "
+            f"optimal (EV **{opt_ev:.2f}x**, est. återbetalning **{est_roi:.0f} %**)."
+        ).replace(",", " ")
+
+    return opt_unika, rek_mult, opt_ev, est_roi, f"🟢 {opt_unika:,} kr".replace(",", " "), motivering
+
 def tolka_spelstopp(close_time_str):
     if not close_time_str:
         return None
@@ -1097,9 +1178,139 @@ def normalisera_historik_datum(raw_datum, raw_omg=None):
         pass
     return ""
 
+@st.cache_data
+def _hamta_lokal_excel_detalj(spel_namn, datum_str, omg_str):
+    cfg = SPEL_KONFIG[spel_namn]
+    excel_fil = cfg["fil"]
+    antal_m = cfg["matcher"]
+    if not os.path.exists(excel_fil):
+        return None
+    try:
+        wb = openpyxl.load_workbook(excel_fil, data_only=True, read_only=True)
+        ws = wb["Historik"]
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if not row or len(row) < 9:
+                continue
+            if spel_namn == "Stryktipset":
+                raw_d = row[0]
+                rad = str(row[1] or "").strip().upper()
+                if len(rad) != 13:
+                    continue
+                s1 = [float(x) for x in str(row[6]).split(",")]
+                sx = [float(x) for x in str(row[7]).split(",")]
+                s2 = [float(x) for x in str(row[8]).split(",")]
+                utd_map = {
+                    13: float(row[2] or 0),
+                    12: float(row[3] or 0),
+                    11: float(row[4] or 0),
+                    10: float(row[5] or 0),
+                    8: 0.0,
+                }
+                omg_val = str(row[9]).strip() if len(row) > 9 and row[9] is not None else ""
+            else:
+                if len(row) < 11:
+                    continue
+                raw_d = row[0]
+                omg_val = str(row[1] or "").strip()
+                rad = str(row[2] or "").strip().upper()
+                if len(rad) != antal_m:
+                    continue
+                s1 = [float(x) for x in str(row[8]).split(",")]
+                sx = [float(x) for x in str(row[9]).split(",")]
+                s2 = [float(x) for x in str(row[10]).split(",")]
+                utd_map = {
+                    13: float(row[3] or 0) if antal_m == 13 else 0.0,
+                    12: float(row[4] or 0) if antal_m == 13 else 0.0,
+                    11: float(row[5] or 0) if antal_m == 13 else 0.0,
+                    10: float(row[6] or 0) if antal_m == 13 else 0.0,
+                    8: float(row[7] or 0) if antal_m == 8 else 0.0,
+                }
+
+            if isinstance(raw_d, datetime):
+                d_s = raw_d.date().isoformat()
+            elif isinstance(raw_d, date):
+                d_s = raw_d.isoformat()
+            else:
+                d_s = normalisera_historik_datum(raw_d, omg_val)
+
+            if (datum_str and d_s == datum_str) or (omg_str and omg_val == omg_str):
+                wb.close()
+                streck_m = np.column_stack([s1, sx, s2]).astype(np.float64)
+                akt_rad = list(rad)
+                m_info = [
+                    {
+                        "Match": i + 1,
+                        "Lag": f"Match {i + 1} (Arkiv {d_s})",
+                        "Ställning": "Arkiv",
+                        "Tecken": akt_rad[i],
+                        "Status": "Slut",
+                        "1 (%)": s1[i],
+                        "X (%)": sx[i],
+                        "2 (%)": s2[i],
+                    }
+                    for i in range(antal_m)
+                ]
+                return (omg_val or omg_str), m_info, streck_m, akt_rad, utd_map
+        wb.close()
+    except Exception:
+        pass
+    return None
+
 def hamta_omg_fran_datum_eller_nr(spel_namn, omg_varde, datum_str):
-    if str(omg_varde).isdigit() and int(omg_varde) < 50000:
-        return hamta_kupong_och_resultat(spel_namn, int(omg_varde))
+    omg_s = str(omg_varde or "").strip()
+    lokal_traff = _hamta_lokal_excel_detalj(spel_namn, str(datum_str or "")[:10], omg_s)
+    if lokal_traff is not None:
+        return lokal_traff
+    bev_lista = las_bevakningshistorik()
+    bev_traffar = [b for b in bev_lista if b.get("spel") == spel_namn and str(b.get("omgang")) == omg_s and b.get("streck")]
+    if bev_traffar:
+        b_post = min(bev_traffar, key=lambda x: int(x.get("kvar_min", 999)))
+        antal_m = SPEL_KONFIG[spel_namn]["matcher"]
+        detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else SPEL_KONFIG[spel_namn]["api"]
+        facit_r, utd_r = _hamta_utdelning_och_facit_for_cache(detalj_bas, omg_s, antal_m)
+        streck_b = np.array([[m["p1"], m["px"], m["p2"]] for m in b_post["streck"][:antal_m]], dtype=np.float64)
+        m_info_b = [
+            {
+                "Match": m.get("match", i + 1),
+                "Lag": m.get("lag", f"Match {i + 1}"),
+                "Ställning": "Slut" if i < len(facit_r) and facit_r[i] else "- : -",
+                "Tecken": facit_r[i] if i < len(facit_r) and facit_r[i] else "Ej startad",
+                "Status": "Slut",
+                "1 (%)": m["p1"],
+                "X (%)": m["px"],
+                "2 (%)": m["p2"],
+            }
+            for i, m in enumerate(b_post["streck"][:antal_m])
+        ]
+        return omg_s, m_info_b, streck_b, facit_r, utd_r
+
+    # Kolla även om streckprocent + lagnamn finns sparade lokalt i spelfördelning_historik.json
+    bev_lista = las_bevakningshistorik()
+    bev_traffar = [b for b in bev_lista if b.get("spel") == spel_namn and str(b.get("omgang")) == omg_s and b.get("streck")]
+    if bev_traffar:
+        b_post = min(bev_traffar, key=lambda x: int(x.get("kvar_min", 999)))
+        antal_m = SPEL_KONFIG[spel_namn]["matcher"]
+        detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else SPEL_KONFIG[spel_namn]["api"]
+        facit_r, utd_r = _hamta_utdelning_och_facit_for_cache(detalj_bas, omg_s, antal_m)
+        streck_b = np.array([[m["p1"], m["px"], m["p2"]] for m in b_post["streck"][:antal_m]], dtype=np.float64)
+        m_info_b = [
+            {
+                "Match": m.get("match", i + 1),
+                "Lag": m.get("lag", f"Match {i + 1}"),
+                "Ställning": "Slut" if i < len(facit_r) and facit_r[i] else "- : -",
+                "Tecken": facit_r[i] if i < len(facit_r) and facit_r[i] else "Ej startad",
+                "Status": "Slut",
+                "1 (%)": m["p1"],
+                "X (%)": m["px"],
+                "2 (%)": m["p2"],
+            }
+            for i, m in enumerate(b_post["streck"][:antal_m])
+        ]
+        return omg_s, m_info_b, streck_b, facit_r, utd_r
+
+
+    if omg_s.isdigit() and int(omg_s) < 50000:
+        return hamta_kupong_och_resultat(spel_namn, int(omg_s))
     cfg = SPEL_KONFIG[spel_namn]
     detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
     if datum_str and len(datum_str) == 10:
@@ -1123,6 +1334,7 @@ def hamta_omg_fran_datum_eller_nr(spel_namn, omg_varde, datum_str):
         except Exception:
             pass
     return omg_varde, [], np.zeros((cfg["matcher"], 3)), [], {13: 0.0, 12: 0.0, 11: 0.0, 10: 0.0, 8: 0.0}
+
 def bygg_datum_och_kalender(cache_data, vald_period, b_stryk, b_europa, b_topp):
     budget_map = {"Stryktipset": b_stryk, "Europatipset": b_europa, "Topptipset": b_topp}
     kort_namn = {"Stryktipset": "Stryk", "Europatipset": "Europa", "Topptipset": "Topp"}
@@ -2292,6 +2504,24 @@ with col_top1:
     )
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
+with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (Alla 3 spel)", expanded=True):
+    opt_cols = st.columns(3)
+    for idx_opt, sp_opt in enumerate(("Stryktipset", "Europatipset", "Topptipset")):
+        with opt_cols[idx_opt]:
+            omg_o, m_o, str_o, _, _, stopp_o = hamta_kupong_och_resultat(sp_opt, None, returnera_spelstopp=True)
+            if m_o and str(omg_o).isdigit():
+                m_nr_o = stopp_o.month if stopp_o else date.today().month
+                opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = berakna_optimal_insats_live(sp_opt, str_o, m_nr_o)
+                tot_opt_kr = opt_u * opt_m
+                st.metric(
+                    f"{sp_opt} (#{omg_o})",
+                    opt_badge if opt_u == 0 else f"{opt_u:,} kr (×{opt_m} = {tot_opt_kr:,} kr)".replace(",", " "),
+                    delta=f"EV {opt_ev:.2f}x | Est. ROI {opt_roi:.0f} %" if opt_u > 0 else f"EV {opt_ev:.2f}x (Vila)"
+                )
+                st.caption(opt_mot)
+            else:
+                st.metric(sp_opt, "Ingen öppen kupong")
+                st.caption("Väntar på att Svenska Spel släpper nästa omgång.")
 
 (
     flik_stryk_live,
