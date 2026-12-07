@@ -900,7 +900,7 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
         elif urval_typ == "Samma månad flera år":
             vald_m_nr = st.selectbox("Välj månad (alla år):", list(range(1, 13)), format_func=lambda m: manad_namn[m], key=f"m_flera_{spel_namn}")
             urval_p = [p for p in poster_lista if int(p.get("manad", 0)) == vald_m_nr]
-                elif urval_typ == "Specifik månad (senaste året)":
+        elif urval_typ == "Specifik månad (senaste året)":
             vald_m_nr = st.selectbox("Välj månad (senaste året):", list(range(1, 13)), format_func=lambda m: manad_namn[m], key=f"m_sen_{spel_namn}")
             m_poster = [p for p in poster_lista if int(p.get("manad", 0)) == vald_m_nr]
             if m_poster:
