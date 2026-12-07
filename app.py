@@ -1007,7 +1007,7 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
                 d_label = f"<span style='font-size:10px; opacity:0.85;'>{it['datum']}</span><br>" if it["datum"] else ""
                 m_html += (
                     f'<td style="padding:6px; border:1px solid #ddd; white-space:nowrap; {cst}" title="Klicka för att granska omgång #{it["omg"]} ({it["datum"]})">'
-                    f'<span onclick="window.parent.postMessage({{type: \'selectOmg\', spel: \'{spel_namn}\', omg: \'{it["omg"]}\'}}, \'*\');" '
+                    f'<span data-spel="{spel_namn}" data-omg="{it["omg"]}" '
                     f'style="color:inherit; text-decoration:underline; font-weight:bold; cursor:pointer;">'
                     f'#{it["omg"]} 🔗</span><br>{d_label}{it["netto"]:+,.0f} kr</td>'
                 ).replace(",", " ")
@@ -1064,28 +1064,36 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
                     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Facit": akt_d[i] or "-"} for i, m in enumerate(m_inf_d)])
                 else:
                     st.warning(f"Svenska Spels API har inte matchdetaljer kvar för äldre arkivomgångar från {d_txt}, men vinst- och nettosiffrorna ovan kommer direkt från vår sparade historikdatabas.")
+
         components.html(
             f"""
             <script>
-            window.parent.addEventListener('message', function(e) {{
-                if (e.data && e.data.type === 'selectOmg' && e.data.spel === '{spel_namn}') {{
-                    const inp = window.parent.document.querySelector('input[aria-label="Välj eller klicka på en omgång för {spel_namn}:"]');
-                    if (inp) {{
-                        inp.scrollIntoView({{behavior: 'smooth', block: 'center'}});
-                        inp.focus();
-                        window.parent.document.execCommand('selectAll', false, null);
-                        window.parent.document.execCommand('insertText', false, e.data.omg);
-                        setTimeout(() => {{
-                            const opt = window.parent.document.querySelector('li[role="option"]');
-                            if (opt) opt.click();
-                        }}, 150);
+            const doc = window.parent.document;
+            if (!doc._andelstravetClickBound_{spel_namn}) {{
+                doc._andelstravetClickBound_{spel_namn} = true;
+                doc.addEventListener('click', function(e) {{
+                    const target = e.target.closest('span[data-omg][data-spel="{spel_namn}"]');
+                    if (target) {{
+                        const omgVal = target.getAttribute('data-omg');
+                        const inp = doc.querySelector('input[aria-label="Välj eller klicka på en omgång för {spel_namn}:"]');
+                        if (inp) {{
+                            inp.scrollIntoView({{behavior: 'smooth', block: 'center'}});
+                            inp.focus();
+                            doc.execCommand('selectAll', false, null);
+                            doc.execCommand('insertText', false, omgVal);
+                            setTimeout(() => {{
+                                const opt = doc.querySelector('li[role="option"]');
+                                if (opt) opt.click();
+                            }}, 180);
+                        }}
                     }}
-                }}
-            }});
+                }});
+            }}
             </script>
             """,
             height=0,
         )
+
 
 
 def visa_live_rattning_flik(spel_namn, ant_andelar):
