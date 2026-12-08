@@ -2106,59 +2106,18 @@ def visa_analys_flik(ant_andelar):
 def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
     cfg = SPEL_KONFIG[spel_namn]
     detalj_bas = ("https://api.spela." + "svenskaspel.se/draw/1/topptipset/draws") if spel_namn == "Topptipset" else cfg["api"]
-    lista = []
     sedda_nr = set()
     idag_str = date.today().isoformat()
+    alla_med_datum = []
 
-    for res_url in (f"{detalj_bas}/results", f"{cfg['api']}/results"):
-        try:
-            r = requests.get(res_url, headers=HEADERS, timeout=6)
-            if r.status_code == 200:
-                raw_data = r.json()
-                poster = raw_data.get("results") or raw_data.get("draws") or []
-                for item in poster[:antal]:
-                    nr = item.get("drawNumber")
-                    if nr is not None and str(nr).isdigit() and int(nr) < 50000 and int(nr) not in sedda_nr:
-                        st_dt = tolka_spelstopp(item.get("closeTime") or item.get("regCloseTime") or item.get("drawDate"))
-                        datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else str(item.get("drawDate", ""))[:10]
-                        if datum_txt and datum_txt > idag_str:
-                            continue
-                        sedda_nr.add(int(nr))
-                        lista.append((int(nr), f"Omgång #{nr} ({datum_txt})" if datum_txt else f"Omgång #{nr}"))
-            if lista:
-                break
-        except Exception:
-            continue
-
-    if not lista:
-        try:
-            r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
-            if r_nu.status_code == 200:
-                draws_nu = r_nu.json().get("draws", [])
-                if draws_nu:
-                    start_nr = int(draws_nu[0].get("drawNumber", 0))
-                    for kand_nr in range(start_nr, max(1, start_nr - 25), -1):
-                        if len(lista) >= antal:
-                            break
-                        r_d = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=5)
-                        if r_d.status_code == 200:
-                            d_obj = r_d.json().get("draw", {})
-                            if d_obj.get("drawEvents"):
-                                st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
-                                datum_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
-                                sedda_nr.add(kand_nr)
-                                lista.append((kand_nr, f"Omgång #{kand_nr} ({datum_txt})" if datum_txt else f"Omgång #{kand_nr}"))
-        except Exception:
-            pass
-
-        lokala_med_datum = []
+    # 1. Hämta alltid de allra nyaste omgångarna från er egen lokala logg och torrspelsfil först
     for b in las_bevakningshistorik():
         if b.get("spel") == spel_namn and str(b.get("omgang", "")).isdigit():
             nr_b = int(b["omgang"])
             d_b = str(b.get("spelstopp", ""))[:10]
             if nr_b not in sedda_nr and "2020-01-01" <= d_b <= idag_str:
                 sedda_nr.add(nr_b)
-                lokala_med_datum.append((d_b, nr_b, f"Omgång #{nr_b} ({d_b})"))
+                alla_med_datum.append((d_b, nr_b, f"Omgång #{nr_b} ({d_b})"))
 
     for t_post in las_torrspel_historik().values():
         if t_post.get("spel") == spel_namn and str(t_post.get("omgang", "")).isdigit():
@@ -2166,23 +2125,37 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
             d_t = str(t_post.get("spelstopp", ""))[:10]
             if nr_t not in sedda_nr and "2020-01-01" <= d_t <= idag_str:
                 sedda_nr.add(nr_t)
-                lokala_med_datum.append((d_t, nr_t, f"Omgång #{nr_t} ({d_t})"))
+                alla_med_datum.append((d_t, nr_t, f"Omgång #{nr_t} ({d_t})"))
 
+    # 2. Kolla även aktuell/senaste kupong på Svenska Spel (ignorera gamla 2022-rester)
+    try:
+        r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
+        if r_nu.status_code == 200:
+            for d_obj in r_nu.json().get("draws", []):
+                nr = d_obj.get("drawNumber")
+                st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
+                d_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
+                if str(nr).isdigit() and int(nr) not in sedda_nr and d_txt >= "2025-01-01":
+                    sedda_nr.add(int(nr))
+                    alla_med_datum.append((d_txt, int(nr), f"Omgång #{nr} ({d_txt})"))
+    except Exception:
+        pass
+
+    # 3. Fyll på med de senaste från app_historik_cache.json
     cache_obj = ladda_cache()
     for post in cache_obj.get(spel_namn, {}).get("poster", []):
         nr = post.get("omg")
         d_str = normalisera_historik_datum(post.get("datum"), nr)
         if str(nr).isdigit() and int(nr) < 50000 and "2020-01-01" <= d_str <= idag_str and int(nr) not in sedda_nr:
             sedda_nr.add(int(nr))
-            lokala_med_datum.append((d_str, int(nr), f"Omgång #{nr} ({d_str})"))
-            if len(lokala_med_datum) >= antal * 2:
+            alla_med_datum.append((d_str, int(nr), f"Omgång #{nr} ({d_str})"))
+            if len(alla_med_datum) >= antal * 2:
                 break
 
-    lokala_med_datum.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    for _, nr_item, lbl_item in lokala_med_datum[:antal]:
-        lista.append((nr_item, lbl_item))
+    alla_med_datum.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [(nr_i, lbl_i) for _, nr_i, lbl_i in alla_med_datum[:antal]]
 
-    return lista[:antal]
+
 
 
 def visa_provspela_senaste_flik(ant_andelar):
@@ -2549,8 +2522,9 @@ def _hamta_optimal_insats_panel_cache():
     svar = []
     for sp_opt in ("Stryktipset", "Europatipset", "Topptipset"):
         omg_o, m_o, str_o, _, _, stopp_o = hamta_kupong_och_resultat(sp_opt, None, returnera_spelstopp=True)
-        if m_o and str(omg_o).isdigit():
-            m_nr_o = stopp_o.month if stopp_o else date.today().month
+        ar_farsk = (stopp_o is not None) and (stopp_o.date() >= date.today() - timedelta(days=1))
+        if m_o and str(omg_o).isdigit() and ar_farsk:
+            m_nr_o = stopp_o.month
             opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = berakna_optimal_insats_live(sp_opt, str_o, m_nr_o)
             svar.append((sp_opt, omg_o, True, opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot))
         else:
