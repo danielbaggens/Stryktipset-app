@@ -2137,6 +2137,8 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
                 st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
                 d_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
                 if str(nr).isdigit() and d_txt >= "2025-01-01":
+                    if spel_namn == "Topptipset" and int(nr) < 3000:
+                        continue
                     oppna_nr.append(int(nr))
                     if int(nr) not in sedda_nr:
                         sedda_nr.add(int(nr))
