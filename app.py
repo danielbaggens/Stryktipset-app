@@ -2151,18 +2151,39 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
         except Exception:
             pass
 
-    if not lista:
-        cache_obj = ladda_cache()
-        for post in cache_obj.get(spel_namn, {}).get("poster", []):
-            nr = post.get("omg")
-            d_str = str(post.get("datum", ""))[:10]
-            if str(nr).isdigit() and int(nr) < 50000 and "2000-01-01" <= d_str <= idag_str and int(nr) not in sedda_nr:
-                sedda_nr.add(int(nr))
-                lista.append((int(nr), f"Omgång #{nr} ({d_str})"))
-                if len(lista) >= antal:
-                    break
+        lokala_med_datum = []
+    for b in las_bevakningshistorik():
+        if b.get("spel") == spel_namn and str(b.get("omgang", "")).isdigit():
+            nr_b = int(b["omgang"])
+            d_b = str(b.get("spelstopp", ""))[:10]
+            if nr_b not in sedda_nr and "2020-01-01" <= d_b <= idag_str:
+                sedda_nr.add(nr_b)
+                lokala_med_datum.append((d_b, nr_b, f"Omgång #{nr_b} ({d_b})"))
 
-    return sorted(lista, key=lambda x: x[0], reverse=True)
+    for t_post in las_torrspel_historik().values():
+        if t_post.get("spel") == spel_namn and str(t_post.get("omgang", "")).isdigit():
+            nr_t = int(t_post["omgang"])
+            d_t = str(t_post.get("spelstopp", ""))[:10]
+            if nr_t not in sedda_nr and "2020-01-01" <= d_t <= idag_str:
+                sedda_nr.add(nr_t)
+                lokala_med_datum.append((d_t, nr_t, f"Omgång #{nr_t} ({d_t})"))
+
+    cache_obj = ladda_cache()
+    for post in cache_obj.get(spel_namn, {}).get("poster", []):
+        nr = post.get("omg")
+        d_str = normalisera_historik_datum(post.get("datum"), nr)
+        if str(nr).isdigit() and int(nr) < 50000 and "2020-01-01" <= d_str <= idag_str and int(nr) not in sedda_nr:
+            sedda_nr.add(int(nr))
+            lokala_med_datum.append((d_str, int(nr), f"Omgång #{nr} ({d_str})"))
+            if len(lokala_med_datum) >= antal * 2:
+                break
+
+    lokala_med_datum.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    for _, nr_item, lbl_item in lokala_med_datum[:antal]:
+        lista.append((nr_item, lbl_item))
+
+    return lista[:antal]
+
 
 def visa_provspela_senaste_flik(ant_andelar):
     st.subheader("🔮 Provspela senaste kupongen – Facit & Resultat med vår reducering")
