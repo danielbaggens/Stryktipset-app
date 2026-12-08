@@ -2523,14 +2523,25 @@ with col_top1:
     )
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
+@st.cache_data(ttl=300, show_spinner=False)
+def _hamta_optimal_insats_panel_cache():
+    svar = []
+    for sp_opt in ("Stryktipset", "Europatipset", "Topptipset"):
+        omg_o, m_o, str_o, _, _, stopp_o = hamta_kupong_och_resultat(sp_opt, None, returnera_spelstopp=True)
+        if m_o and str(omg_o).isdigit():
+            m_nr_o = stopp_o.month if stopp_o else date.today().month
+            opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = berakna_optimal_insats_live(sp_opt, str_o, m_nr_o)
+            svar.append((sp_opt, omg_o, True, opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot))
+        else:
+            svar.append((sp_opt, None, False, 0, 1, 0.0, 0.0, "", ""))
+    return svar
+
 with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (Alla 3 spel)", expanded=True):
     opt_cols = st.columns(3)
-    for idx_opt, sp_opt in enumerate(("Stryktipset", "Europatipset", "Topptipset")):
+    for idx_opt, rad_opt in enumerate(_hamta_optimal_insats_panel_cache()):
+        sp_opt, omg_o, ar_oppen, opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = rad_opt
         with opt_cols[idx_opt]:
-            omg_o, m_o, str_o, _, _, stopp_o = hamta_kupong_och_resultat(sp_opt, None, returnera_spelstopp=True)
-            if m_o and str(omg_o).isdigit():
-                m_nr_o = stopp_o.month if stopp_o else date.today().month
-                opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = berakna_optimal_insats_live(sp_opt, str_o, m_nr_o)
+            if ar_oppen:
                 tot_opt_kr = opt_u * opt_m
                 if opt_u == 0:
                     st.error(f"**{sp_opt} (#{omg_o}) – {opt_badge}**\n\nEV: **{opt_ev:.2f}x** (För hårt favoritstreckad)")
@@ -2550,6 +2561,7 @@ with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (
         "ger låg utdelning och spelas koncentrerat (**100 kr × multiplikator** för att slippa spä ut med svaga rader), medan skrällvänliga kuponger i starka månader "
         "motiverar större täckning (t.ex. **2 200 kr** på Stryktipset), samt **(3) Vila-skydd (0 kr)** när kupongen är överstreckad."
     )
+
 
 
 (
