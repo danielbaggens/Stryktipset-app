@@ -846,8 +846,11 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
     else:
         resp = requests.get(api_bas, headers=HEADERS, timeout=10)
         data = resp.json() if resp.status_code == 200 else {}
-        if data.get("draws"):
-            draw = data["draws"][0]
+        draws_lista = data.get("draws", [])
+        if spel_namn == "Topptipset":
+            draws_lista = [d for d in draws_lista if str(d.get("drawNumber", "")).isdigit() and int(d["drawNumber"]) >= 3000]
+        if draws_lista:
+            draw = draws_lista[0]
         elif reserv_omgang is not None and str(reserv_omgang).isdigit():
             r_backup = requests.get(f"{detalj_bas}/{reserv_omgang}", headers=HEADERS, timeout=10)
             if r_backup.status_code == 200:
