@@ -2127,19 +2127,36 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
                 sedda_nr.add(nr_t)
                 alla_med_datum.append((d_t, nr_t, f"Omgång #{nr_t} ({d_t})"))
 
-    # 2. Kolla även aktuell/senaste kupong på Svenska Spel (ignorera gamla 2022-rester)
+        # 2. Kolla aktuella kuponger + stega bakåt från lägsta öppna omgång (så dagens avslutade omgång #4484/#4485 alltid kommer med!)
     try:
         r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
         if r_nu.status_code == 200:
+            oppna_nr = []
             for d_obj in r_nu.json().get("draws", []):
                 nr = d_obj.get("drawNumber")
                 st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
                 d_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
-                if str(nr).isdigit() and int(nr) not in sedda_nr and d_txt >= "2025-01-01":
-                    sedda_nr.add(int(nr))
-                    alla_med_datum.append((d_txt, int(nr), f"Omgång #{nr} ({d_txt})"))
+                if str(nr).isdigit() and d_txt >= "2025-01-01":
+                    oppna_nr.append(int(nr))
+                    if int(nr) not in sedda_nr:
+                        sedda_nr.add(int(nr))
+                        alla_med_datum.append((d_txt, int(nr), f"Omgång #{nr} ({d_txt})"))
+            if oppna_nr:
+                ankare_nr = min(oppna_nr)
+                for kand_nr in range(ankare_nr - 1, max(1, ankare_nr - 8), -1):
+                    if kand_nr in sedda_nr:
+                        continue
+                    r_k = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=4)
+                    if r_k.status_code == 200:
+                        d_k = r_k.json().get("draw", {})
+                        st_k = tolka_spelstopp(d_k.get("closeTime") or d_k.get("regCloseTime"))
+                        d_k_txt = st_k.strftime("%Y-%m-%d") if st_k else ""
+                        if d_k.get("drawEvents") and "2025-01-01" <= d_k_txt <= idag_str:
+                            sedda_nr.add(kand_nr)
+                            alla_med_datum.append((d_k_txt, kand_nr, f"Omgång #{kand_nr} ({d_k_txt})"))
     except Exception:
         pass
+
 
     # 3. Fyll på med de senaste från app_historik_cache.json
     cache_obj = ladda_cache()
