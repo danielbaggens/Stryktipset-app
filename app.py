@@ -2539,9 +2539,29 @@ with col_top2:
 @st.cache_data(ttl=300, show_spinner=False)
 def _hamta_optimal_insats_panel_cache():
     svar = []
+    nu_sv = datetime.now(SV_TZ)
     for sp_opt in ("Stryktipset", "Europatipset", "Topptipset"):
-        omg_o, m_o, str_o, _, _, stopp_o = hamta_kupong_och_resultat(sp_opt, None, returnera_spelstopp=True)
-        ar_farsk = (stopp_o is not None) and (stopp_o.date() >= date.today() - timedelta(days=1))
+        vald_omg_nr = None
+        if sp_opt == "Topptipset":
+            try:
+                r_fam = requests.get(SPEL_KONFIG["Topptipset"]["api"], headers=HEADERS, timeout=6)
+                if r_fam.status_code == 200:
+                    kand_topp = []
+                    for d_item in r_fam.json().get("draws", []):
+                        nr_i = d_item.get("drawNumber")
+                        st_i = tolka_spelstopp(d_item.get("closeTime") or d_item.get("regCloseTime"))
+                        if str(nr_i).isdigit() and int(nr_i) >= 3000 and st_i is not None and st_i > nu_sv:
+                            kand_topp.append((st_i, int(nr_i)))
+                    if kand_topp:
+                        kand_topp.sort(key=lambda x: x[0])
+                        vald_omg_nr = kand_topp[0][1]
+            except Exception:
+                pass
+
+        omg_o, m_o, str_o, _, _, stopp_o = hamta_kupong_och_resultat(sp_opt, vald_omg_nr, returnera_spelstopp=True)
+        ar_farsk = (stopp_o is not None) and (stopp_o > nu_sv)
+        if sp_opt == "Topptipset" and str(omg_o).isdigit() and int(omg_o) < 3000:
+            ar_farsk = False
         if m_o and str(omg_o).isdigit() and ar_farsk:
             m_nr_o = stopp_o.month
             opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = berakna_optimal_insats_live(sp_opt, str_o, m_nr_o)
@@ -2549,6 +2569,7 @@ def _hamta_optimal_insats_panel_cache():
         else:
             svar.append((sp_opt, None, False, 0, 1, 0.0, 0.0, "", ""))
     return svar
+
 
 with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (Alla 3 spel)", expanded=True):
     opt_cols = st.columns(3)
