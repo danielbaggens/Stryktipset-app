@@ -1,0 +1,13 @@
+name: Bevakning och klara txt-filer
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-app:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Väck appen och kör bevakning
+        run: curl -s -L "https://stryktipset-app-danielbaggens.streamlit.app/" > /dev/null
