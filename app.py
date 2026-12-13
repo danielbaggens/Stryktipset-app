@@ -8,6 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 import numpy as np
 import openpyxl
+import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -44,9 +45,58 @@ LAG_LANK = "https://spela.svenskaspel.se/spela-tillsammans/lag/230752-andelstrav
 CACHE_FIL = "app_historik_cache.json"
 BEVAKNING_FIL = "spelfördelning_historik.json"
 TORRSPEL_FIL = "torrspel_historik.json"
-TORRSPEL_NIVAER = [100, 300, 500, 1000, 2200, 3000, 5000]
+TORRSPEL_NIVAER = [100, 200, 300, 400, 500, 1000, 2200, 3000, 5000]
+KLARA_TXT_MAPP = "klara_spel_txt"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 MAX_RADER_PER_FIL = 2200
+
+def bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, datum_str, rader_lista, mult=1, tid_tagg=""):
+    cfg = SPEL_KONFIG[spel_namn]
+    d_ren = str(datum_str or date.today().isoformat())[:10]
+    unika_antal = len(rader_lista)
+    tot_kr = unika_antal * int(mult)
+    tid_suffix = f"_{tid_tagg}" if tid_tagg else ""
+
+    if spel_namn == "Topptipset":
+        rad_insats = int(mult) if (1 <= int(mult) <= 10) else 1
+        rader_att_skriva = rader_lista if rad_insats == int(mult) else (rader_lista * int(mult))
+        koppling_tagg = ",Stryk" if (str(omgang_nr).isdigit() and int(omgang_nr) < 3000) else ""
+        rubrik = f"Topptipset{koppling_tagg},Omg={omgang_nr},Insats={rad_insats}"
+        max_per_fil = 1000
+    else:
+        rader_att_skriva = rader_lista * int(mult)
+        rubrik = cfg["txt_header"]
+        max_per_fil = MAX_RADER_PER_FIL
+
+    tot_rader = len(rader_att_skriva)
+    antal_delar = max(1, math.ceil(tot_rader / max_per_fil))
+    filer = []
+    for del_idx in range(antal_delar):
+        del_rader = rader_att_skriva[del_idx * max_per_fil : min((del_idx + 1) * max_per_fil, tot_rader)]
+        del_suffix = "" if antal_delar == 1 else f"_del{del_idx + 1}"
+        filnamn = f"{spel_namn}_omgang_{omgang_nr}_{d_ren}_{tot_kr}kr{tid_suffix}{del_suffix}.txt"
+        innehall = f"{rubrik}\n" + "\n".join("E," + ",".join(list(r)) for r in del_rader)
+        filer.append((filnamn, innehall, len(del_rader)))
+    return filer
+
+def spara_klara_txt_paket_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt, tid_etikett):
+    if not str(omgang_nr).isdigit():
+        return []
+    os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
+    d_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
+    tecken_map = np.array(["1", "X", "2"])
+    sparade_filer = []
+    for belopp in TORRSPEL_NIVAER:
+        valda_u, _ = kor_super_reducering_app(spel_namn, streck_nu, int(belopp))
+        rader_str = [list(r) for r in tecken_map[valda_u]]
+        txt_delar = bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, d_ren, rader_str, mult=1, tid_tagg=tid_etikett)
+        for fn, innehall, ant_r in txt_delar:
+            sokvag = os.path.join(KLARA_TXT_MAPP, fn)
+            with open(sokvag, "w", encoding="utf-8") as f_txt:
+                f_txt.write(innehall)
+            sparade_filer.append((fn, innehall, ant_r, belopp))
+    return sparade_filer
+
 BEVAKNING_LAS = threading.Lock()
 SPEL_KONFIG = {
     "Stryktipset": {
@@ -1001,6 +1051,12 @@ def skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelsto
 
     if not tvinga and tidpunkt_etikett == "2h_fore" and "nivaer_2h" in bef_post:
         return bef_post
+    if not tvinga and tidpunkt_etikett == "1h_fore" and "nivaer_1h" in bef_post:
+        return bef_post
+    if not tvinga and tidpunkt_etikett == "30min_fore" and "nivaer_30min" in bef_post:
+        return bef_post
+    if not tvinga and tidpunkt_etikett == "15min_fore" and "nivaer_15min" in bef_post:
+        return bef_post
     if not tvinga and tidpunkt_etikett == "5min_fore" and bef_post.get("klar_5min"):
         return bef_post
 
@@ -1025,16 +1081,17 @@ def skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelsto
     post["omgang"] = omgang_nu
     post["spelstopp"] = spelstopp_dt.strftime("%Y-%m-%d %H:%M") if spelstopp_dt else post.get("spelstopp", "Okänd")
 
-    if tidpunkt_etikett == "2h_fore":
-        post["skapad_2h"] = nu_sv.strftime("%Y-%m-%d %H:%M")
-        post["rekommendation_2h"] = "GRÖNT LJUS" if ska_spelas else "VILA"
-        post["ev_standard_2h"] = round(float(snitt_ev_std), 3)
-        post["nivaer_2h"] = system_per_niva
-        if "nivaer" not in post:
-            post["skapad"] = post["skapad_2h"]
-            post["rekommendation"] = post["rekommendation_2h"]
-            post["ev_standard"] = post["ev_standard_2h"]
-            post["nivaer"] = system_per_niva
+    if tidpunkt_etikett in ("2h_fore", "1h_fore", "30min_fore", "15min_fore"):
+        kort_tagg = tidpunkt_etikett.replace("_fore", "")
+        post[f"skapad_{kort_tagg}"] = nu_sv.strftime("%Y-%m-%d %H:%M")
+        post[f"rekommendation_{kort_tagg}"] = "GRÖNT LJUS" if ska_spelas else "VILA"
+        post[f"ev_standard_{kort_tagg}"] = round(float(snitt_ev_std), 3)
+        post[f"nivaer_{kort_tagg}"] = system_per_niva
+        post[f"streck_{kort_tagg}"] = [[round(float(x), 1) for x in rad] for rad in streck_nu]
+        post["skapad"] = post[f"skapad_{kort_tagg}"]
+        post["rekommendation"] = post[f"rekommendation_{kort_tagg}"]
+        post["ev_standard"] = post[f"ev_standard_{kort_tagg}"]
+        post["nivaer"] = system_per_niva
     else:
         post["skapad"] = nu_sv.strftime("%Y-%m-%d %H:%M")
         post["rekommendation"] = "GRÖNT LJUS" if ska_spelas else "VILA"
@@ -1069,7 +1126,24 @@ def kor_en_bevakningskontroll():
                 continue
 
             if 105 <= kvar_min <= 135:
+                if "nivaer_2h" not in las_torrspel_historik().get(f"{spel_namn}_{omgang_nu}", {}):
+                    spara_klara_txt_paket_pa_disk(spel_namn, omgang_nu, streck_nu, spelstopp_dt, "2h_fore")
                 skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="2h_fore")
+
+            if 50 <= kvar_min <= 70:
+                if "nivaer_1h" not in las_torrspel_historik().get(f"{spel_namn}_{omgang_nu}", {}):
+                    spara_klara_txt_paket_pa_disk(spel_namn, omgang_nu, streck_nu, spelstopp_dt, "1h_fore")
+                skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="1h_fore")
+
+            if 22 <= kvar_min <= 38:
+                if "nivaer_30min" not in las_torrspel_historik().get(f"{spel_namn}_{omgang_nu}", {}):
+                    spara_klara_txt_paket_pa_disk(spel_namn, omgang_nu, streck_nu, spelstopp_dt, "30min_fore")
+                skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="30min_fore")
+
+            if 11 <= kvar_min <= 21:
+                if "nivaer_15min" not in las_torrspel_historik().get(f"{spel_namn}_{omgang_nu}", {}):
+                    spara_klara_txt_paket_pa_disk(spel_namn, omgang_nu, streck_nu, spelstopp_dt, "15min_fore")
+                skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="15min_fore")
 
             if 0 <= kvar_min <= 10:
                 skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelstopp_dt, tvinga=False, tidpunkt_etikett="5min_fore")
@@ -1146,6 +1220,10 @@ def starta_bakgrundstrad():
     return True
 
 starta_bakgrundstrad()
+
+if st.query_params.get("cron") == "1":
+    kor_en_bevakningskontroll()
+    st.stop()
 def bygg_bevakning_csv(historik_lista):
     rader_csv = [
         "Tidpunkt;Spel;Omgang;Spelstopp;Kvar_Min;Fas;Budget_Kr;EV;Beraknad_Utdelning;Rekommendation;Streckfordelning_1_X_2"
@@ -2519,14 +2597,34 @@ def visa_torrspel_flik(ant_andelar):
             netto_t = tot_v - valt_belopp
             st.success(f"💰 **Torrspelsresultat:** Vinst **{tot_v:,.0f} kr** | Netto: **{netto_t:+,.0f} kr** (**{netto_t / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
 
-    st.caption(f"Som mest just nu: **{max_ratt} rätt** på {antal_med_max:,} rader ({antal_oppna} matcher kvar).".replace(",", " "))
-    fil_innehall_t = f"{cfg_t['txt_header']}\n" + "\n".join("E," + ",".join(list(r)) for r in rader_str_lista)
-    st.download_button(
-        f"📥 Ladda ner torrspelsraderna ({valt_spel_t} #{vald_post['omgang']} – {valt_belopp} kr)",
-        data=fil_innehall_t,
-        file_name=f"torrspel_{cfg_t['txt_prefix']}_{vald_post['omgang']}_{valt_belopp}kr.txt",
-        mime="text/plain"
+        st.caption(f"Som mest just nu: **{max_ratt} rätt** på {antal_med_max:,} rader ({antal_oppna} matcher kvar).".replace(",", " "))
+    datum_t_ren = str(vald_post.get("spelstopp", ""))[:10] or date.today().isoformat()
+    tid_alternativ_t = []
+    for t_kod, t_lbl in [("15min_fore", "15 min före"), ("30min_fore", "30 min före"), ("1h_fore", "1 tim före"), ("2h_fore", "2 tim före")]:
+        nyck_t = f"nivaer_{t_kod.replace('_fore', '')}"
+        if nyck_t in vald_post and str(valt_belopp) in vald_post[nyck_t]:
+            tid_alternativ_t.append((t_kod, f"{t_lbl} ({vald_post.get('skapad_' + t_kod.replace('_fore', ''), '')})", vald_post[nyck_t][str(valt_belopp)]["rader"]))
+    if not tid_alternativ_t:
+        tid_alternativ_t.append(("senaste", f"Senaste ({vald_post.get('skapad', '')})", rader_str_lista))
+
+    valt_tid_idx = st.selectbox(
+        "Välj sparad tidpunkt att ladda ner som färdig .txt-fil för Svenska Spel:",
+        range(len(tid_alternativ_t)),
+        format_func=lambda idx: tid_alternativ_t[idx][1],
+        key=f"sel_tid_dl_{valt_spel_t}_{vald_post['omgang']}_{valt_belopp}"
     )
+    vald_tid_kod, _, valda_rader_dl = tid_alternativ_t[valt_tid_idx]
+    t_filer = bygg_svenska_spel_txt_filer(valt_spel_t, vald_post["omgang"], datum_t_ren, valda_rader_dl, mult=1, tid_tagg=vald_tid_kod)
+    tot_delar_t = len(t_filer)
+    for del_ti, (f_namn_t, f_data_t, f_ant_t) in enumerate(t_filer, start=1):
+        del_t_etikett = f" [Del {del_ti} av {tot_delar_t}]" if tot_delar_t > 1 else ""
+        st.download_button(
+            f"📥 Ladda ner {f_namn_t}{del_t_etikett} ({f_ant_t:,} rader – redo att lämna in)".replace(",", " "),
+            data=f_data_t,
+            file_name=f_namn_t,
+            mime="text/plain",
+            key=f"dl_torr_{f_namn_t}"
+        )
     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Tecken": aktuella_tecken[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
 
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
@@ -2967,18 +3065,146 @@ with flik_admin:
                 spara_system_rader(admin_spel, omgang_nu, unika_str_lista, int(multiplikator))
                 st.success(f"Klart! **{tot_rader_skarp:,} rader** ({len(unika_str_lista):,} unika × {multiplikator} kopior) är nu publicerade i **Live-rättningen**!".replace(",", " "))
 
-                antal_filer = math.ceil(tot_rader_skarp / MAX_RADER_PER_FIL)
-                for del_nr in range(antal_filer):
-                    del_rader = alla_kopior_lista[del_nr * MAX_RADER_PER_FIL : min((del_nr + 1) * MAX_RADER_PER_FIL, tot_rader_skarp)]
-                    filnamn = f"{cfg_adm['txt_prefix']}_system.txt" if antal_filer == 1 else f"{cfg_adm['txt_prefix']}_del{del_nr + 1}.txt"
-                    fil_innehall = f"{cfg_adm['txt_header']}\n" + "\n".join("E," + ",".join(r) for r in del_rader)
+                datum_adm_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
+                skarp_filer = bygg_svenska_spel_txt_filer(admin_spel, omgang_nu, datum_adm_ren, unika_str_lista, int(multiplikator))
+                tot_delar_skarp = len(skarp_filer)
+                if tot_delar_skarp > 1:
+                    st.warning(f"📂 Systemet innehåller **{tot_rader_skarp:,} rader** och har automatiskt delats upp i **{tot_delar_skarp} st .txt-filer** för att följa Svenska Spels maxgräns per fil. Ladda ner och lämna in samtliga delar nedan:".replace(",", " "))
+                for del_i, (filnamn, fil_innehall, ant_rad_f) in enumerate(skarp_filer, start=1):
+                    del_etikett = f" [Del {del_i} av {tot_delar_skarp}]" if tot_delar_skarp > 1 else ""
                     st.download_button(
-                        f"📥 Ladda ner {filnamn} ({len(del_rader):,} rader)".replace(",", " "),
+                        f"📥 Ladda ner {filnamn}{del_etikett} ({ant_rad_f:,} rader – redo att ladda upp)".replace(",", " "),
                         fil_innehall,
                         filnamn,
                         "text/plain",
-                        key=f"dl_skarp_{admin_spel}_{del_nr}"
+                        key=f"dl_skarp_{admin_spel}_{filnamn}"
                     )
+
+        st.divider()
+        st.subheader("🚦 Direktöversikt & Automatiska .txt-filer (Alla spel & belopp)")
+        st.caption(
+            "Beräknas automatiskt för **Stryktipset, Europatipset och Topptipset** utan extra val. "
+            "Filer skapas och sparas även automatiskt **2h, 1h, 30 min och 15 min före spelstopp** oavsett om du är online."
+        )
+
+                        # 1. Snabbrad med Grön/Röd spelvärdesindikator för samtliga tre spel
+        alla_spel_status = []
+        for sp_namn_rad in ["Stryktipset", "Europatipset", "Topptipset"]:
+            omg_rad, m_rad, s_rad, _, _, stopp_rad = hamta_kupong_och_resultat(sp_namn_rad, None, returnera_spelstopp=True)
+            if m_rad and str(omg_rad).isdigit():
+                _, snitt_ev_rad = kor_super_reducering_app(sp_namn_rad, s_rad, SPEL_KONFIG[sp_namn_rad]["default_budget"])
+                ar_guld_rad = date.today().month in SPEL_KONFIG[sp_namn_rad]["guld_manader"]
+                har_varde = (snitt_ev_rad >= SPEL_KONFIG[sp_namn_rad]["ev_grans"]) or (ar_guld_rad and snitt_ev_rad >= 1.00)
+                alla_spel_status.append((sp_namn_rad, omg_rad, stopp_rad, m_rad, s_rad, snitt_ev_rad, har_varde))
+                if har_varde:
+                    st.success(f"🟢 **{sp_namn_rad} #{omg_rad}** – SPELVÄRDE (Snitt-EV: **{snitt_ev_rad:.3f}** | Spelstopp: {stopp_rad.strftime('%Y-%m-%d %H:%M') if stopp_rad else 'Okänt'})")
+                else:
+                    st.error(f"🔴 **{sp_namn_rad} #{omg_rad}** – LÅGT SPELVÄRDE / VILA (Snitt-EV: **{snitt_ev_rad:.3f}** | Spelstopp: {stopp_rad.strftime('%Y-%m-%d %H:%M') if stopp_rad else 'Okänt'})")
+            else:
+                st.warning(f"⚪ **{sp_namn_rad}** – Ingen aktiv kupong just nu.")
+
+        # 2. Spela med decimal-multiplikator (t.ex. 130 kr -> 100 kr x 1,3)
+        with st.expander("🔢 Spela med valfri pott & decimal-multiplikator (t.ex. 130 kr = 100 kr × 1,3)", expanded=True):
+            c_dec1, c_dec2, c_dec3 = st.columns([1.2, 1.2, 1.0])
+            with c_dec1:
+                dec_spel = st.selectbox("Spel för decimalupplägg", ["Stryktipset", "Europatipset", "Topptipset"], key="dec_spel_val")
+            with c_dec2:
+                onskad_pott = st.number_input("Önskad total insats (kr)", min_value=10.0, max_value=50000.0, value=130.0, step=10.0, key="dec_pott_val")
+            with c_dec3:
+                bas_nivaer = [n for n in TORRSPEL_NIVAER if n <= onskad_pott] or [100]
+                vald_bas = st.selectbox("Grundsystem (rader)", bas_nivaer, index=len(bas_nivaer) - 1, key="dec_bas_val")
+
+            dec_mult = round(float(onskad_pott) / float(vald_bas), 4)
+            st.info(
+                f"💡 **Upplägg:** Grundfil på **{vald_bas} rader ({vald_bas} kr)** multiplicerat med **{dec_mult:.2f}×** = **{vald_bas * dec_mult:.2f} kr** totalt. "
+                f"*(Obs: Svenska Spels `.txt`-import stöder hela kronor per rad, så `.txt`-filen skapas med **{vald_bas} rader** där du ställer in multiplikator/radinsats eller lämnar in 1 grundfil + ev. andel/fler system).*"
+            )
+            omg_dec, m_dec, s_dec, _, _, stopp_dec = hamta_kupong_och_resultat(dec_spel, None, returnera_spelstopp=True)
+            if m_dec and str(omg_dec).isdigit():
+                d_dec_ren = stopp_dec.strftime("%Y-%m-%d") if stopp_dec else date.today().isoformat()
+                v_dec, _ = kor_super_reducering_app(dec_spel, s_dec, int(vald_bas))
+                r_dec_str = [list(r) for r in np.array(["1", "X", "2"])[v_dec]]
+                dec_filer = bygg_svenska_spel_txt_filer(dec_spel, omg_dec, d_dec_ren, r_dec_str, mult=1, tid_tagg=f"bas{vald_bas}_x{str(dec_mult).replace('.', '_')}")
+                for fn_d, fdata_d, ant_d in dec_filer:
+                    st.download_button(
+                        f"📥 Ladda ner {fn_d} ({ant_d} rader – spela × {dec_mult:.2f})",
+                        data=fdata_d,
+                        file_name=fn_d,
+                        mime="text/plain",
+                        key=f"dl_dec_{fn_d}"
+                    )
+
+        # 3. Separata rader för alla spel och alla belopp + jämförelse av spelfördelning över tid
+        torr_hist_alla = las_torrspel_historik()
+        for sp_namn_rad, omg_rad, stopp_rad, m_rad, s_rad, snitt_ev_rad, har_varde in alla_spel_status:
+            status_ikon = "🟢" if har_varde else "🔴"
+            with st.expander(f"{status_ikon} {sp_namn_rad} #{omg_rad} – Alla färdiga .txt-filer (100–5 000 kr) & Tidsjämförelse", expanded=har_varde):
+                d_pkt_ren = stopp_rad.strftime("%Y-%m-%d") if stopp_rad else date.today().isoformat()
+                torr_obj = torr_hist_alla.get(f"{sp_namn_rad}_{omg_rad}", {})
+
+                tid_flikar = [("nu", "🔄 Realtid just nu")]
+                for t_kod, t_lbl in [("2h_fore", "2h före"), ("1h_fore", "1h före"), ("30min_fore", "30 min före"), ("15min_fore", "15 min före")]:
+                    nyck_t = f"nivaer_{t_kod.replace('_fore', '')}"
+                    if nyck_t in torr_obj:
+                        tid_flikar.append((t_kod, f"⏰ {t_lbl} ({torr_obj.get('skapad_' + t_kod.replace('_fore', ''), '')})"))
+
+                vald_tid_sp = st.selectbox(
+                    f"Välj tidpunkt för {sp_namn_rad} #{omg_rad}:",
+                    [x[0] for x in tid_flikar],
+                    format_func=lambda k: next((lbl for kod, lbl in tid_flikar if kod == k), k),
+                    key=f"sel_tid_auto_{sp_namn_rad}_{omg_rad}"
+                )
+
+                tecken_map_pkt = np.array(["1", "X", "2"])
+                cols_bel = st.columns(3)
+                for b_idx, bel_p in enumerate(TORRSPEL_NIVAER):
+                    if vald_tid_sp == "nu":
+                        v_unika_p, _ = kor_super_reducering_app(sp_namn_rad, s_rad, int(bel_p))
+                        r_str_p = [list(r) for r in tecken_map_pkt[v_unika_p]]
+                        tid_tagg_p = ""
+                    else:
+                        nyck_n = f"nivaer_{vald_tid_sp.replace('_fore', '')}"
+                        r_str_p = torr_obj.get(nyck_n, {}).get(str(bel_p), {}).get("rader", [])
+                        tid_tagg_p = vald_tid_sp
+
+                    if not r_str_p:
+                        continue
+                    pkt_filer = bygg_svenska_spel_txt_filer(sp_namn_rad, omg_rad, d_pkt_ren, r_str_p, mult=1, tid_tagg=tid_tagg_p)
+                    tot_delar_pkt = len(pkt_filer)
+                    with cols_bel[b_idx % 3]:
+                        for del_pi, (fn_p, fdata_p, ant_p) in enumerate(pkt_filer, start=1):
+                            del_p_etikett = f" [Del {del_pi}/{tot_delar_pkt}]" if tot_delar_pkt > 1 else ""
+                            st.download_button(
+                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p} rader)",
+                                data=fdata_p,
+                                file_name=fn_p,
+                                mime="text/plain",
+                                key=f"dl_direct_{sp_namn_rad}_{omg_rad}_{fn_p}"
+                            )
+
+                # Jämförelse av spelfördelning & radändringar mellan alla sparade tidpunkter
+                tillgangliga_tider = [k for k in ["2h", "1h", "30min", "15min"] if f"nivaer_{k}" in torr_obj]
+                if len(tillgangliga_tider) >= 2:
+                    st.markdown("#### 📊 Förändring i spelfördelning & systemrader mellan tidpunkterna")
+                    jmf_rader = []
+                    for t_i in range(len(tillgangliga_tider) - 1):
+                        t1, t2 = tillgangliga_tider[t_i], tillgangliga_tider[t_i + 1]
+                        r1 = set(tuple(r) for r in torr_obj[f"nivaer_{t1}"].get("300", {}).get("rader", []))
+                        r2 = set(tuple(r) for r in torr_obj[f"nivaer_{t2}"].get("300", {}).get("rader", []))
+                        gemensamma = len(r1 & r2)
+                        utbytta = len(r2 - r1)
+                        ev1 = torr_obj.get(f"ev_standard_{t1}", 0)
+                        ev2 = torr_obj.get(f"ev_standard_{t2}", 0)
+                        jmf_rader.append({
+                            "Jämförelse (300 kr-systemet)": f"{t1} före → {t2} före",
+                            "Behållna rader": f"{gemensamma} / {len(r2)}",
+                            "Utbytta rader p.g.a. streckrörelser": f"{utbytta} st ({round(utbytta / max(1, len(r2)) * 100, 1)} %)",
+                            "Snitt-EV förändring": f"{ev1:.3f} → {ev2:.3f} ({ev2 - ev1:+.3f})"
+                        })
+                    st.dataframe(pd.DataFrame(jmf_rader), use_container_width=True, hide_index=True)
+                elif len(tillgangliga_tider) == 1:
+                    st.caption(f"ℹ️ Hittills finns sparad snapshot för **{tillgangliga_tider[0]} före**. Jämförelsetabellen visas automatiskt så fort nästa tidpunkt (t.ex. 1h, 30 min eller 15 min före) har sparats.")
+
 
         st.divider()
         st.subheader("📊 Automatisk bakgrundsinsamling & Torrspel (2h före + 5 min före spelstopp)")
