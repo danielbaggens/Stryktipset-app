@@ -3087,7 +3087,7 @@ with flik_admin:
             "Filer skapas och sparas även automatiskt **2h, 1h, 30 min och 15 min före spelstopp** oavsett om du är online."
         )
 
-                        # 1. Snabbrad med Grön/Röd spelvärdesindikator för samtliga tre spel
+        # 1. Snabbrad med Grön/Röd spelvärdesindikator för samtliga tre spel
         alla_spel_status = []
         for sp_namn_rad in ["Stryktipset", "Europatipset", "Topptipset"]:
             omg_rad, m_rad, s_rad, _, _, stopp_rad = hamta_kupong_och_resultat(sp_namn_rad, None, returnera_spelstopp=True)
