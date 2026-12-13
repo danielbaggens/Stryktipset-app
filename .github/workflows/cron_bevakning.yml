@@ -10,4 +10,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Väck appen och kör bevakning
-        run: curl -s -L "https://stryktipset-app-danielbaggens.streamlit.app/" > /dev/null
+                run: curl -s -L "https://streamlit.app" > /dev/null
+
