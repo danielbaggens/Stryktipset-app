@@ -79,7 +79,60 @@ def bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, datum_str, rader_lista, mu
         filer.append((filnamn, innehall, len(del_rader)))
     return filer
 
+def bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu):
+    cfg = SPEL_KONFIG[spel_namn]
+    antal_m = cfg["matcher"]
+    utd_f = 0.65 if antal_m == 13 else 0.725
+    tecken_map = ["1", "X", "2"]
+    basta_idx = np.argmax(streck_nu[:antal_m], axis=1)
+    rad_str = [tecken_map[int(i)] for i in basta_idx]
+    valda_streck = streck_nu[np.arange(antal_m), basta_idx]
+    sann_rad = float(np.prod(valda_streck / 100.0))
+    est_utd = (1.0 / max(sann_rad, 1e-9)) * utd_f
+    return rad_str, sann_rad * 100.0, est_utd
+
+def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
+    if not str(omgang_nr).isdigit():
+        return None
+    os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
+    d_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
+    rad_str, _, _ = bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu)
+    txt_delar = bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, d_ren, [rad_str], mult=1, tid_tagg="test_1kr")
+    for fn, innehall, _ in txt_delar:
+        sokvag = os.path.join(KLARA_TXT_MAPP, fn)
+        if not os.path.exists(sokvag):
+            with open(sokvag, "w", encoding="utf-8") as f_txt:
+                f_txt.write(innehall)
+    return txt_delar[0] if txt_delar else None
+
+def bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu):
+    cfg = SPEL_KONFIG[spel_namn]
+    antal_m = cfg["matcher"]
+    utd_f = 0.65 if antal_m == 13 else 0.725
+    tecken_map = ["1", "X", "2"]
+    basta_idx = np.argmax(streck_nu[:antal_m], axis=1)
+    rad_str = [tecken_map[int(i)] for i in basta_idx]
+    valda_streck = streck_nu[np.arange(antal_m), basta_idx]
+    sann_rad = float(np.prod(valda_streck / 100.0))
+    est_utd = (1.0 / max(sann_rad, 1e-9)) * utd_f
+    return rad_str, sann_rad * 100.0, est_utd
+
+def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
+    if not str(omgang_nr).isdigit():
+        return None
+    os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
+    d_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
+    rad_str, _, _ = bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu)
+    txt_delar = bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, d_ren, [rad_str], mult=1, tid_tagg="test_1kr")
+    for fn, innehall, _ in txt_delar:
+        sokvag = os.path.join(KLARA_TXT_MAPP, fn)
+        if not os.path.exists(sokvag):
+            with open(sokvag, "w", encoding="utf-8") as f_txt:
+                f_txt.write(innehall)
+    return txt_delar[0] if txt_delar else None
+
 def spara_klara_txt_paket_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt, tid_etikett):
+
     if not str(omgang_nr).isdigit():
         return []
     os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
@@ -96,6 +149,7 @@ def spara_klara_txt_paket_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt,
                 f_txt.write(innehall)
             sparade_filer.append((fn, innehall, ant_r, belopp))
     return sparade_filer
+
 
 BEVAKNING_LAS = threading.Lock()
 SPEL_KONFIG = {
@@ -1122,7 +1176,13 @@ def kor_en_bevakningskontroll():
                 continue
             kvar_sek = (spelstopp_dt - nu_sv).total_seconds()
             kvar_min = int(kvar_sek // 60)
-            if kvar_sek <= 0 or kvar_min > 24 * 60:
+            if kvar_sek <= 0:
+                continue
+
+            if kvar_min <= 72 * 60:
+                spara_test_1kr_pa_disk(spel_namn, omgang_nu, streck_nu, spelstopp_dt)
+
+            if kvar_min > 24 * 60:
                 continue
 
             if 105 <= kvar_min <= 135:
@@ -2021,7 +2081,59 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
                     st.warning(f"📉 **Simulerat utfall ({sim_belopp:,} kr):** Vinst **{v_sim:,.0f} kr** | Netto: **{net_sim:+,.0f} kr** (**{net_sim / ant_andelar:+,.0f} kr/andel**)".replace(",", " "))
 
     st.divider()
-    st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
+    if har_inlamnat and len(rader) > 0:
+        rader_arr_vis = np.char.upper(np.char.strip(np.array(rader, dtype=str)))
+        tot_unika_vis = len(rader_arr_vis)
+        basta_rad_vis = list(rader_arr_vis[int(np.argmax(potentiella_ratt))])
+        st.markdown(f"### 📋 Vårt spel & Matchöversikt ({spel_namn} Omgång {omgang_vis})")
+        st.caption(f"Visar fördelningen på våra **{tot_unika_vis:,} unika rader** (× {sparad_mult} kopior) samt vår bästa rad just nu (**{max_ratt} rätt**).".replace(",", " "))
+
+        tabell_rader_live = []
+        for i, m in enumerate(matcher_info):
+            p1_v = int(np.sum(rader_arr_vis[:, i] == "1") / tot_unika_vis * 100)
+            px_v = int(np.sum(rader_arr_vis[:, i] == "X") / tot_unika_vis * 100)
+            p2_v = int(np.sum(rader_arr_vis[:, i] == "2") / tot_unika_vis * 100)
+            ford_txt = f"1: {p1_v}% | X: {px_v}% | 2: {p2_v}%"
+            if p1_v == 100:
+                ford_txt = "SPIK 1 (100%)"
+            elif px_v == 100:
+                ford_txt = "SPIK X (100%)"
+            elif p2_v == 100:
+                ford_txt = "SPIK 2 (100%)"
+
+            facit_nu = tecken_att_ratta[i]
+            basta_t = basta_rad_vis[i]
+            traff_ikon = "⏳" if facit_nu is None else ("✅" if facit_nu == basta_t else "❌")
+
+            tabell_rader_live.append({
+                "Match": m["Match"],
+                "Lag": m["Lag"],
+                "Vårt spel (1 / X / 2)": ford_txt,
+                "Vår bästa rad": basta_t,
+                "Träff": traff_ikon,
+                "Ställning": m["Ställning"],
+                "Rättat tecken": facit_nu or "⏳ Kvar",
+                "Status": m["Status"]
+            })
+        st.table(tabell_rader_live)
+
+        antal_topp = min(5, tot_unika_vis)
+        topp5_idx = np.argsort(-potentiella_ratt)[:antal_topp]
+        with st.expander(f"🏆 Våra {antal_topp} bästa rader just nu (Uppdateras i realtid)", expanded=True):
+            topp5_tabell = []
+            for rank_nr, r_idx in enumerate(topp5_idx, start=1):
+                rad_tecken = list(rader_arr_vis[r_idx])
+                ratt_nu = int(potentiella_ratt[r_idx])
+                rad_str_snygg = "  ".join(f"M{m_i + 1}:{tk}" for m_i, tk in enumerate(rad_tecken))
+                topp5_tabell.append({
+                    "Placering": f"#{rank_nr}",
+                    "Max rätt nu": f"{ratt_nu} av {antal_m_sp} rätt",
+                    "Kopior": f"{sparad_mult} st",
+                    "Tecken per match": rad_str_snygg
+                })
+            st.table(topp5_tabell)
+    else:
+        st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Rättat tecken": tecken_att_ratta[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
 
 def visa_analys_flik(ant_andelar):
     st.subheader("🔍 Analys & Lärdomar – Vad hände på kupongen?")
@@ -2637,6 +2749,17 @@ with col_top1:
     )
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
+
+_cache_status = ladda_cache()
+_status_delar = []
+for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
+    _p_s = _cache_status.get(_sp_s, {}).get("poster", [])
+    if _p_s:
+        _sen_d = normalisera_historik_datum(_p_s[0].get("datum"), _p_s[0].get("omg")) or _p_s[0].get("datum", "-")
+        _status_delar.append(f"**{_sp_s}:** #{_p_s[0].get('omg')} ({_sen_d}, {len(_p_s)} omg)")
+    else:
+        _status_delar.append(f"**{_sp_s}:** Saknar historik")
+st.caption("📅 **Senast inlagd statistik i databasen:** " + "  |  ".join(_status_delar))
 @st.cache_data(ttl=300, show_spinner=False)
 def _hamta_optimal_insats_panel_cache():
     svar = []
@@ -2691,12 +2814,105 @@ with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (
                 st.info(f"**{sp_opt} – Ingen öppen kupong**\n\nVäntar på nästa omgång.")
                 st.caption("Beräkningen tänds automatiskt så fort Svenska Spel släpper kupongen.")
 
-    st.caption(
+            st.caption(
         "ℹ️ **Så räknas optimal insats ut i realtid:** Modellen testar systemstorlekar från **100 till 5 000 kr** mot Svenska Folkets aktuella streckprocent "
         "och väger samman tre faktorer: **(1) Spelvärde (EV)** – hur många rader som har positivt övervärde, **(2) Förväntad utdelning** – favoritbetonade kuponger "
         "ger låg utdelning och spelas koncentrerat (**100 kr × multiplikator** för att slippa spä ut med svaga rader), medan skrällvänliga kuponger i starka månader "
         "motiverar större täckning (t.ex. **2 200 kr** på Stryktipset), samt **(3) Vila-skydd (0 kr)** när kupongen är överstreckad."
     )
+
+with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla – Alla 3 spel)", expanded=True):
+    st.subheader("🧪 Testrad 1 kr – Högst sannolikhet & låg utdelning (Öppen 3 dagar före spelstopp)")
+    st.caption(
+        "Tar fram **1 enkelrad (1 kr)** med högst träffsannolikhet inför varje omgång så att vem som helst enkelt kan testlämna in hos Svenska Spel. "
+        "Öppnar automatiskt så fort det är **72 timmar (3 dagar) eller mindre** kvar till spelstopp."
+    )
+    test_cols_pub = st.columns(3)
+    nu_sv_pub = datetime.now(SV_TZ)
+    for t_idx, sp_test in enumerate(["Stryktipset", "Europatipset", "Topptipset"]):
+        with test_cols_pub[t_idx]:
+            omg_ts, m_ts, s_ts, _, _, stopp_ts = hamta_kupong_och_resultat(sp_test, None, returnera_spelstopp=True)
+            if m_ts and str(omg_ts).isdigit() and stopp_ts is not None:
+                kvar_tim_ts = (stopp_ts - nu_sv_pub).total_seconds() / 3600.0
+                if kvar_tim_ts <= 72.0:
+                    rad_1kr_str, sann_1kr_pct, est_utd_1kr = bygg_hogst_sannolikhet_1kr_rad(sp_test, s_ts)
+                    d_ts_ren = stopp_ts.strftime("%Y-%m-%d")
+                    ts_filer = bygg_svenska_spel_txt_filer(sp_test, omg_ts, d_ts_ren, [rad_1kr_str], mult=1, tid_tagg="test_1kr")
+                    st.markdown(f"**🟢 {sp_test} #{omg_ts}** *(Öppen – {max(0, int(kvar_tim_ts))}h kvar)*")
+                    st.caption(f"Träffchans: **{sann_1kr_pct:.4f}%** | Ber. utd: **{est_utd_1kr:,.0f} kr**".replace(",", " "))
+                    st.code("E," + ",".join(rad_1kr_str), language="text")
+                    for fn_ts, fdata_ts, _ in ts_filer:
+                        st.download_button(
+                            f"📥 Ladda ner 1 kr testrad ({sp_test})",
+                            data=fdata_ts,
+                            file_name=fn_ts,
+                            mime="text/plain",
+                            key=f"pub_dl_test1kr_{sp_test}_{fn_ts}"
+                        )
+                else:
+                    st.info(f"⏳ **{sp_test} #{omg_ts}**: Öppnar 3 dagar före spelstopp ({int(kvar_tim_ts)}h kvar).")
+            else:
+                st.info(f"{sp_test}: Ingen öppen kupong.")
+
+    st.divider()
+    st.subheader("💎 Dunderkupong 10 kr – Högst utdelningspotential & EV (10 rader per spel)")
+    st.caption(
+        "Väljer ut de **10 rader** per spel som kombinerar **högst utdelningspotential och bäst spelvärde (EV)** på kupongen. "
+        "Total insats: **10 kr per spel**."
+    )
+    dunder_cols_pub = st.columns(3)
+    for d_idx, sp_dunder in enumerate(["Stryktipset", "Europatipset", "Topptipset"]):
+        with dunder_cols_pub[d_idx]:
+            omg_du, m_du, s_du, _, _, stopp_du = hamta_kupong_och_resultat(sp_dunder, None, returnera_spelstopp=True)
+            if m_du and str(omg_du).isdigit():
+                antal_m_du = SPEL_KONFIG[sp_dunder]["matcher"]
+                utd_f_du = 0.65 if antal_m_du == 13 else 0.725
+                kand_du, _ = kor_super_reducering_app(sp_dunder, s_du, 5000)
+                _, _, varde_kvot_du, *_ = ladda_modell_och_grundmatris(sp_dunder)
+                rad_str_du = s_du[np.arange(antal_m_du), kand_du]
+                sann_du = np.prod(rad_str_du / 100.0, axis=1)
+                est_utd_du = (1.0 / np.maximum(sann_du, 1e-9)) * utd_f_du
+                p_int_du = np.clip(np.rint(rad_str_du).astype(int), 0, 100)
+                ev_du = np.exp(np.sum(np.log(np.maximum(varde_kvot_du[kand_du, p_int_du], 0.2)), axis=1))
+
+                kombi_poang = ev_du * np.log1p(est_utd_du)
+                topp_idx_du = np.argsort(-kombi_poang)[:10]
+                valda_10_du = kand_du[topp_idx_du]
+                valda_utd_10 = est_utd_du[topp_idx_du]
+                valda_ev_10 = ev_du[topp_idx_du]
+
+                snitt_utd_10 = float(np.mean(valda_utd_10))
+                snitt_ev_10 = float(np.mean(valda_ev_10))
+                rader_10_str = [list(r) for r in np.array(["1", "X", "2"])[valda_10_du]]
+                d_du_ren = stopp_du.strftime("%Y-%m-%d") if stopp_du else date.today().isoformat()
+                du_filer = bygg_svenska_spel_txt_filer(sp_dunder, omg_du, d_du_ren, rader_10_str, mult=1, tid_tagg="dunder_10kr")
+
+                st.markdown(f"**{sp_dunder} #{omg_du}**")
+                st.caption(f"Snitt-EV: **{snitt_ev_10:.2f}x** | Ber. snittutd.: **{snitt_utd_10:,.0f} kr**".replace(",", " "))
+                for fn_du, fdata_du, ant_du in du_filer:
+                    st.download_button(
+                        f"📥 Ladda ner 10 kr ({ant_du} rader)",
+                        data=fdata_du,
+                        file_name=fn_du,
+                        mime="text/plain",
+                        key=f"pub_dl_dunder_{sp_dunder}_{fn_du}"
+                    )
+
+                with st.expander(f"👁️ Förhandsvisning: 10 rader ({sp_dunder})", expanded=False):
+                    forhand_rader = []
+                    for r_nr, (rad_tecken, rad_utd, rad_ev) in enumerate(zip(rader_10_str, valda_utd_10, valda_ev_10), start=1):
+                        rad_obj = {
+                            "Rad": f"#{r_nr}",
+                            "EV": f"{rad_ev:.2f}x",
+                            "Ber. utd.": f"{rad_utd:,.0f} kr".replace(",", " "),
+                        }
+                        for m_i, tk in enumerate(rad_tecken, start=1):
+                            rad_obj[f"M{m_i}"] = tk
+                        forhand_rader.append(rad_obj)
+                    st.dataframe(pd.DataFrame(forhand_rader), use_container_width=True, hide_index=True)
+            else:
+                st.info(f"{sp_dunder}: Ingen öppen kupong.")
+
 
 
 
@@ -3134,6 +3350,100 @@ with flik_admin:
                         key=f"dl_dec_{fn_d}"
                     )
 
+        # 2b. Testrad 1 kr – Högst sannolikhet (Öppnas & skapas automatiskt 3 dagar / 72h före spelstopp)
+        with st.expander("🧪 Testrad 1 kr – Högst sannolikhet & låg utdelning (Öppen 3 dagar före spelstopp)", expanded=True):
+            st.caption(
+                "Tar fram **1 enkelrad (1 kr)** med högst träffsannolikhet inför varje omgång så du enkelt kan testlämna in hos Svenska Spel. "
+                "Bakgrundsmotorn skapar och sparar filen automatiskt så fort det är **72 timmar (3 dagar) eller mindre** kvar till spelstopp."
+            )
+            test_cols = st.columns(3)
+            nu_sv_admin = datetime.now(SV_TZ)
+            for t_idx, sp_test in enumerate(["Stryktipset", "Europatipset", "Topptipset"]):
+                with test_cols[t_idx]:
+                    omg_ts, m_ts, s_ts, _, _, stopp_ts = hamta_kupong_och_resultat(sp_test, None, returnera_spelstopp=True)
+                    if m_ts and str(omg_ts).isdigit() and stopp_ts is not None:
+                        kvar_tim_ts = (stopp_ts - nu_sv_admin).total_seconds() / 3600.0
+                        if kvar_tim_ts <= 72.0:
+                            rad_1kr_str, sann_1kr_pct, est_utd_1kr = bygg_hogst_sannolikhet_1kr_rad(sp_test, s_ts)
+                            d_ts_ren = stopp_ts.strftime("%Y-%m-%d")
+                            ts_filer = bygg_svenska_spel_txt_filer(sp_test, omg_ts, d_ts_ren, [rad_1kr_str], mult=1, tid_tagg="test_1kr")
+                            st.markdown(f"**🟢 {sp_test} #{omg_ts}** *(Öppen – {max(0, int(kvar_tim_ts))}h kvar)*")
+                            st.caption(f"Träffchans: **{sann_1kr_pct:.4f}%** | Ber. utd: **{est_utd_1kr:,.0f} kr**".replace(",", " "))
+                            st.code("E," + ",".join(rad_1kr_str), language="text")
+                            for fn_ts, fdata_ts, _ in ts_filer:
+                                st.download_button(
+                                    f"📥 Ladda ner 1 kr testrad ({sp_test})",
+                                    data=fdata_ts,
+                                    file_name=fn_ts,
+                                    mime="text/plain",
+                                    key=f"dl_test1kr_{sp_test}_{fn_ts}"
+                                )
+                        else:
+                            st.info(f"⏳ **{sp_test} #{omg_ts}**: Öppnar 3 dagar före spelstopp ({int(kvar_tim_ts)}h kvar).")
+                    else:
+                        st.info(f"{sp_test}: Ingen öppen kupong.")
+
+        # 2c. Dunderkupong 10 kr (Högst utdelningspotential & EV för alla 3 spelen + förhandsvisning)
+        with st.expander("💎 Dunderkupong 10 kr – Högst utdelningspotential & EV (10 rader per spel)", expanded=True):
+            st.caption(
+                "Väljer ut de **10 rader** per spel som kombinerar **högst utdelningspotential och bäst spelvärde (EV)** på kupongen. "
+                "Total insats: **10 kr per spel**."
+            )
+            dunder_cols = st.columns(3)
+            for d_idx, sp_dunder in enumerate(["Stryktipset", "Europatipset", "Topptipset"]):
+                with dunder_cols[d_idx]:
+                    omg_du, m_du, s_du, _, _, stopp_du = hamta_kupong_och_resultat(sp_dunder, None, returnera_spelstopp=True)
+                    if m_du and str(omg_du).isdigit():
+                        antal_m_du = SPEL_KONFIG[sp_dunder]["matcher"]
+                        utd_f_du = 0.65 if antal_m_du == 13 else 0.725
+                        kand_du, _ = kor_super_reducering_app(sp_dunder, s_du, 5000)
+                        _, _, varde_kvot_du, *_ = ladda_modell_och_grundmatris(sp_dunder)
+                        rad_str_du = s_du[np.arange(antal_m_du), kand_du]
+                        sann_du = np.prod(rad_str_du / 100.0, axis=1)
+                        est_utd_du = (1.0 / np.maximum(sann_du, 1e-9)) * utd_f_du
+                        p_int_du = np.clip(np.rint(rad_str_du).astype(int), 0, 100)
+                        ev_du = np.exp(np.sum(np.log(np.maximum(varde_kvot_du[kand_du, p_int_du], 0.2)), axis=1))
+
+                        # Kombinerad poäng för högst utdelningspotential & EV
+                        kombi_poang = ev_du * np.log1p(est_utd_du)
+                        topp_idx_du = np.argsort(-kombi_poang)[:10]
+                        valda_10_du = kand_du[topp_idx_du]
+                        valda_utd_10 = est_utd_du[topp_idx_du]
+                        valda_ev_10 = ev_du[topp_idx_du]
+
+                        snitt_utd_10 = float(np.mean(valda_utd_10))
+                        snitt_ev_10 = float(np.mean(valda_ev_10))
+                        rader_10_str = [list(r) for r in np.array(["1", "X", "2"])[valda_10_du]]
+                        d_du_ren = stopp_du.strftime("%Y-%m-%d") if stopp_du else date.today().isoformat()
+                        du_filer = bygg_svenska_spel_txt_filer(sp_dunder, omg_du, d_du_ren, rader_10_str, mult=1, tid_tagg="dunder_10kr")
+
+                        st.markdown(f"**{sp_dunder} #{omg_du}**")
+                        st.caption(f"Snitt-EV: **{snitt_ev_10:.2f}x** | Ber. snittutd.: **{snitt_utd_10:,.0f} kr**".replace(",", " "))
+                        for fn_du, fdata_du, ant_du in du_filer:
+                            st.download_button(
+                                f"📥 Ladda ner 10 kr ({ant_du} rader)",
+                                data=fdata_du,
+                                file_name=fn_du,
+                                mime="text/plain",
+                                key=f"dl_dunder_{sp_dunder}_{fn_du}"
+                            )
+
+                        with st.expander(f"👁️ Förhandsvisning: 10 rader ({sp_dunder})", expanded=False):
+                            forhand_rader = []
+                            for r_nr, (rad_tecken, rad_utd, rad_ev) in enumerate(zip(rader_10_str, valda_utd_10, valda_ev_10), start=1):
+                                rad_obj = {
+                                    "Rad": f"#{r_nr}",
+                                    "EV": f"{rad_ev:.2f}x",
+                                    "Ber. utd.": f"{rad_utd:,.0f} kr".replace(",", " "),
+                                }
+                                for m_i, tk in enumerate(rad_tecken, start=1):
+                                    rad_obj[f"M{m_i}"] = tk
+                                forhand_rader.append(rad_obj)
+                            st.dataframe(pd.DataFrame(forhand_rader), use_container_width=True, hide_index=True)
+                    else:
+                        st.info(f"{sp_dunder}: Ingen öppen kupong.")
+
+      
         # 3. Separata rader för alla spel och alla belopp + jämförelse av spelfördelning över tid
         torr_hist_alla = las_torrspel_historik()
         for sp_namn_rad, omg_rad, stopp_rad, m_rad, s_rad, snitt_ev_rad, har_varde in alla_spel_status:
