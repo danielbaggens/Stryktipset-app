@@ -1,6 +1,5 @@
 streamlit
 numpy
 openpyxl
+pandas
 requests
-pillow
-tzdata
