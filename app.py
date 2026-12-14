@@ -3268,7 +3268,7 @@ with flik_faq:
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
-        if losen == ADMIN_LOSENORD:
+    if losen == ADMIN_LOSENORD:
         st.success("Inloggad som spelläggare")
         if "hist_upd_msg" in st.session_state:
             st.success(st.session_state["hist_upd_msg"])
