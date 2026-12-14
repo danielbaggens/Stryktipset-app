@@ -39,14 +39,22 @@ st.markdown(
         min-height: 2.1rem !important;
         width: 100% !important;
     }
-    div[data-baseweb="tab-list"] {
-        flex-wrap: wrap !important;
-        gap: 2px 6px !important;
+        div[data-baseweb="tab-list"] {
+        display: grid !important;
+        grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+        gap: 4px 6px !important;
+        overflow: visible !important;
     }
     div[data-baseweb="tab-list"] button {
-        padding-top: 4px !important;
-        padding-bottom: 4px !important;
-        font-size: 13px !important;
+        width: 100% !important;
+        padding: 5px 4px !important;
+        font-size: 12.5px !important;
+        justify-content: center !important;
+        white-space: nowrap !important;
+    }
+    div[data-baseweb="tab-highlight"],
+    div[data-baseweb="tab-border"] {
+        display: none !important;
     }
     @media (max-width: 768px) {
         .block-container {
@@ -2824,7 +2832,33 @@ with col_top_swish:
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
-
+(
+    flik_stryk_live,
+    flik_europa_live,
+    flik_topp_live,
+    flik_provspela,
+    flik_torrspel,
+    flik_analys,
+    flik_kal,
+    flik_stryk_tab,
+    flik_europa_tab,
+    flik_topp_tab,
+    flik_faq,
+    flik_admin
+) = st.tabs([
+    "⚽ Stryktipset – Live",
+    "⚽ Europatipset – Live",
+    "⚽ Topptipset – Live",
+    "🔮 Provspela senaste",
+    "🧪 Torrspel & Tidsanalys",
+    "🔍 Analys & Lärdomar",
+    "📅 Spelkalender",
+    "📊 Stryktipset – Tabell",
+    "📊 Europatipset – Tabell",
+    "📊 Topptipset – Tabell",
+    "❓ FAQ",
+    "🔒 Spelläggare"
+])
 _cache_status = ladda_cache()
 _status_delar = []
 for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
@@ -2930,7 +2964,6 @@ with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (
 def _bygg_matchoversikt_for_rader(matcher_lista, rader_str_lista):
     r_arr = np.char.upper(np.char.strip(np.array(rader_str_lista, dtype=str)))
     tot_r = len(r_arr)
-    forsta_rad = list(r_arr[0]) if tot_r > 0 else []
     tabell = []
     for i, m in enumerate(matcher_lista):
         p1_v = int(round(np.sum(r_arr[:, i] == "1") / tot_r * 100)) if tot_r > 0 else 0
@@ -2943,13 +2976,12 @@ def _bygg_matchoversikt_for_rader(matcher_lista, rader_str_lista):
         elif p2_v == 100:
             ford_txt = "SPIK 2 (100%)"
         else:
-            ford_txt = f"1: {p1_v}% | X: {px_v}% | 2: {p2_v}%"
+            ford_txt = f"1:{p1_v}% | X:{px_v}% | 2:{p2_v}%"
         tabell.append({
-            "Match": m["Match"],
+            "#": m["Match"],
             "Lag": m["Lag"],
-            "Vårt spel (1 / X / 2)": ford_txt,
-            "Rad #1": forsta_rad[i] if i < len(forsta_rad) else "-",
-            "Svenska Folket": f"{m['1 (%)']:.0f} / {m['X (%)']:.0f} / {m['2 (%)']:.0f}%"
+            "Vårt spel": ford_txt,
+            "Spelfördelning nu": f"1:{m['1 (%)']:.0f}% | X:{m['X (%)']:.0f}% | 2:{m['2 (%)']:.0f}%"
         })
     return tabell
 
@@ -2997,27 +3029,10 @@ with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla 
                         key=f"pub_dl_dunder_{sp_dunder}_{fn_du}"
                     )
 
-                with st.expander(f"📋 Så ligger spelet: Matchöversikt ({sp_dunder} #{omg_du})", expanded=True):
-                    st.dataframe(
-                        pd.DataFrame(_bygg_matchoversikt_for_rader(m_du, rader_10_str)),
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                with st.expander(f"👁️ Alla 10 rader ({sp_dunder})", expanded=True):
-                    forhand_rader = []
-                    for r_nr, (rad_tecken, rad_utd, rad_ev) in enumerate(zip(rader_10_str, valda_utd_10, valda_ev_10), start=1):
-                        rad_obj = {
-                            "Rad": f"#{r_nr}",
-                            "EV": f"{rad_ev:.2f}x",
-                            "Ber. utd.": f"{rad_utd:,.0f} kr".replace(",", " "),
-                        }
-                        for m_i, tk in enumerate(rad_tecken, start=1):
-                            rad_obj[f"M{m_i}"] = tk
-                        forhand_rader.append(rad_obj)
-                    st.dataframe(pd.DataFrame(forhand_rader), use_container_width=True, hide_index=True)
+                st.table(_bygg_matchoversikt_for_rader(m_du, rader_10_str))
             else:
                 st.info(f"{sp_dunder}: Ingen öppen kupong.")
+
 
     st.divider()
     st.subheader("🧪 Testrad 1 kr – Högst sannolikhet & låg utdelning (Öppen 3 dagar före spelstopp)")
@@ -3057,38 +3072,6 @@ with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla 
                     st.info(f"⏳ **{sp_test} #{omg_ts}**: Öppnar 3 dagar före spelstopp ({int(kvar_tim_ts)}h kvar).")
             else:
                 st.info(f"{sp_test}: Ingen öppen kupong.")
-
-
-
-
-
-(
-    flik_stryk_live,
-    flik_europa_live,
-    flik_topp_live,
-    flik_provspela,
-    flik_torrspel,
-    flik_analys,
-    flik_kal,
-    flik_stryk_tab,
-    flik_europa_tab,
-    flik_topp_tab,
-    flik_faq,
-    flik_admin
-) = st.tabs([
-    "⚽ Stryktipset – Live",
-    "⚽ Europatipset – Live",
-    "⚽ Topptipset – Live",
-    "🔮 Provspela senaste",
-    "🧪 Torrspel & Tidsanalys",
-    "🔍 Analys & Lärdomar",
-    "📅 Spelkalender",
-    "📊 Stryktipset – Tabell",
-    "📊 Europatipset – Tabell",
-    "📊 Topptipset – Tabell",
-    "❓ FAQ",
-    "🔒 Spelläggare"
-])
 
 with flik_stryk_live:
     visa_live_rattning_flik("Stryktipset", antal_andelar)
