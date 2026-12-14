@@ -2807,6 +2807,38 @@ for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
         _status_delar.append(f"**{_sp_s}:** Saknar historik")
 st.caption("📅 **Senast inlagd statistik i databasen:** " + "  |  ".join(_status_delar))
 @st.cache_data(ttl=300, show_spinner=False)
+def _spara_uppstarts_snapshot_alla_spel():
+    nu_sv = datetime.now(SV_TZ)
+    tid_str = nu_sv.strftime("%Y-%m-%d_%H-%M")
+    tid_vis = nu_sv.strftime("%Y-%m-%d kl %H:%M")
+    for sp_init in ("Stryktipset", "Europatipset", "Topptipset"):
+        try:
+            omg_i, m_i, str_i, _, _, stopp_i = hamta_kupong_och_resultat(sp_init, None, returnera_spelstopp=True)
+            if m_i and str(omg_i).isdigit() and stopp_i is not None and stopp_i > nu_sv:
+                nyckel = f"{sp_init}_{omg_i}"
+                data = las_torrspel_historik()
+                post = data.get(nyckel, {"spel": sp_init, "omgang": omg_i, "spelstopp": stopp_i.strftime("%Y-%m-%d %H:%M")})
+                if "nivaer_oppning" not in post:
+                    tecken_map = np.array(["1", "X", "2"])
+                    niv_dict = {}
+                    for bel in TORRSPEL_NIVAER:
+                        v_u, s_ev = kor_super_reducering_app(sp_init, str_i, int(bel))
+                        niv_dict[str(bel)] = {"ev": round(float(s_ev), 3), "rader": ["".join(r) for r in tecken_map[v_u]]}
+                    post["skapad_oppning"] = tid_vis
+                    post["tid_tagg_oppning"] = tid_str
+                    post["nivaer_oppning"] = niv_dict
+                    with BEVAKNING_LAS:
+                        bef = las_torrspel_historik()
+                        bef[nyckel] = post
+                        with open(TORRSPEL_FIL, "w", encoding="utf-8") as f:
+                            json.dump(bef, f, ensure_ascii=False)
+        except Exception:
+            continue
+    return tid_vis
+
+_senast_hamtad_tid = _spara_uppstarts_snapshot_alla_spel()
+
+@st.cache_data(ttl=300, show_spinner=False)
 def _hamta_optimal_insats_panel_cache():
     svar = []
     nu_sv = datetime.now(SV_TZ)
@@ -2839,6 +2871,7 @@ def _hamta_optimal_insats_panel_cache():
         else:
             svar.append((sp_opt, None, False, 0, 1, 0.0, 0.0, "", ""))
     return svar
+
 
 
 with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (Alla 3 spel)", expanded=True):
@@ -3569,22 +3602,32 @@ with flik_admin:
                         st.info(f"{sp_dunder}: Ingen öppen kupong.")
 
       
-        # 3. Separata rader för alla spel och alla belopp + jämförelse av spelfördelning över tid
+                # 3. Separata rader för alla spel och alla belopp med exakt tidsstämpel
         torr_hist_alla = las_torrspel_historik()
+        nu_hamtad_vis = datetime.now(SV_TZ).strftime("%Y-%m-%d kl %H:%M")
+        nu_hamtad_tagg = datetime.now(SV_TZ).strftime("%Y%m%d_%H%M")
+
         for sp_namn_rad, omg_rad, stopp_rad, m_rad, s_rad, snitt_ev_rad, har_varde in alla_spel_status:
             status_ikon = "🟢" if har_varde else "🔴"
-            with st.expander(f"{status_ikon} {sp_namn_rad} #{omg_rad} – Alla färdiga .txt-filer (100–5 000 kr) & Tidsjämförelse", expanded=har_varde):
-                d_pkt_ren = stopp_rad.strftime("%Y-%m-%d") if stopp_rad else date.today().isoformat()
-                torr_obj = torr_hist_alla.get(f"{sp_namn_rad}_{omg_rad}", {})
+            torr_obj = torr_hist_alla.get(f"{sp_namn_rad}_{omg_rad}", {})
+            oppning_tid = torr_obj.get("skapad_oppning", nu_hamtad_vis)
 
-                tid_flikar = [("nu", "🔄 Realtid just nu")]
+            with st.expander(
+                f"{status_ikon} {sp_namn_rad} #{omg_rad} – Alla färdiga .txt-filer (100–5 000 kr) | Hämtad: {nu_hamtad_vis}",
+                expanded=har_varde
+            ):
+                d_pkt_ren = stopp_rad.strftime("%Y-%m-%d") if stopp_rad else date.today().isoformat()
+
+                tid_flikar = [("nu", f"🔄 Realtid just nu (Hämtad {nu_hamtad_vis})")]
+                if "nivaer_oppning" in torr_obj:
+                    tid_flikar.append(("oppning", f"🚀 Vid app-öppning ({oppning_tid})"))
                 for t_kod, t_lbl in [("2h_fore", "2h före"), ("1h_fore", "1h före"), ("30min_fore", "30 min före"), ("15min_fore", "15 min före")]:
                     nyck_t = f"nivaer_{t_kod.replace('_fore', '')}"
                     if nyck_t in torr_obj:
                         tid_flikar.append((t_kod, f"⏰ {t_lbl} ({torr_obj.get('skapad_' + t_kod.replace('_fore', ''), '')})"))
 
                 vald_tid_sp = st.selectbox(
-                    f"Välj tidpunkt för {sp_namn_rad} #{omg_rad}:",
+                    f"Välj hämtningstillfälle för {sp_namn_rad} #{omg_rad}:",
                     [x[0] for x in tid_flikar],
                     format_func=lambda k: next((lbl for kod, lbl in tid_flikar if kod == k), k),
                     key=f"sel_tid_auto_{sp_namn_rad}_{omg_rad}"
@@ -3593,24 +3636,40 @@ with flik_admin:
                 tecken_map_pkt = np.array(["1", "X", "2"])
                 cols_bel = st.columns(3)
                 for b_idx, bel_p in enumerate(TORRSPEL_NIVAER):
+                    # På Topptipset: använd radinsats 3 eller 5 för belopp > 1000 kr så att hela systemet ryms i 1 enda .txt-fil
+                    if sp_namn_rad == "Topptipset" and int(bel_p) > 1000:
+                        mult_p = 5 if int(bel_p) >= 3000 else 3
+                        unika_mal = int(bel_p) // mult_p
+                    else:
+                        mult_p = 1
+                        unika_mal = int(bel_p)
+
                     if vald_tid_sp == "nu":
-                        v_unika_p, _ = kor_super_reducering_app(sp_namn_rad, s_rad, int(bel_p))
+                        v_unika_p, _ = kor_super_reducering_app(sp_namn_rad, s_rad, unika_mal)
                         r_str_p = [list(r) for r in tecken_map_pkt[v_unika_p]]
-                        tid_tagg_p = ""
+                        tid_tagg_p = f"hamtad_{nu_hamtad_tagg}"
+                        etikett_tid = nu_hamtad_vis
+                    elif vald_tid_sp == "oppning":
+                        r_str_p = torr_obj.get("nivaer_oppning", {}).get(str(unika_mal), {}).get("rader", [])
+                        tid_tagg_p = f"oppning_{torr_obj.get('tid_tagg_oppning', nu_hamtad_tagg)}"
+                        etikett_tid = oppning_tid
                     else:
                         nyck_n = f"nivaer_{vald_tid_sp.replace('_fore', '')}"
-                        r_str_p = torr_obj.get(nyck_n, {}).get(str(bel_p), {}).get("rader", [])
-                        tid_tagg_p = vald_tid_sp
+                        r_str_p = torr_obj.get(nyck_n, {}).get(str(unika_mal), {}).get("rader", [])
+                        etikett_tid = torr_obj.get(f"skapad_{vald_tid_sp.replace('_fore', '')}", vald_tid_sp)
+                        tid_tagg_p = f"{vald_tid_sp}_{etikett_tid.replace(' ', '_').replace(':', '-')}"
 
                     if not r_str_p:
                         continue
-                    pkt_filer = bygg_svenska_spel_txt_filer(sp_namn_rad, omg_rad, d_pkt_ren, r_str_p, mult=1, tid_tagg=tid_tagg_p)
+
+                    pkt_filer = bygg_svenska_spel_txt_filer(sp_namn_rad, omg_rad, d_pkt_ren, r_str_p, mult=mult_p, tid_tagg=tid_tagg_p)
                     tot_delar_pkt = len(pkt_filer)
                     with cols_bel[b_idx % 3]:
                         for del_pi, (fn_p, fdata_p, ant_p) in enumerate(pkt_filer, start=1):
                             del_p_etikett = f" [Del {del_pi}/{tot_delar_pkt}]" if tot_delar_pkt > 1 else ""
+                            insats_txt = f" × {mult_p} kr" if mult_p > 1 else ""
                             st.download_button(
-                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p} rader)",
+                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p} rader{insats_txt} | {etikett_tid})",
                                 data=fdata_p,
                                 file_name=fn_p,
                                 mime="text/plain",
