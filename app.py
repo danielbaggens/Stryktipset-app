@@ -22,10 +22,12 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .block-container {
-        padding-top: 1.5rem !important;
+        .block-container {
+        padding-top: 1.2rem !important;
         padding-bottom: 1.5rem !important;
-        max-width: 1400px !important;
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important;
+        max-width: 100% !important;
     }
     div[data-testid="stVerticalBlock"] > div {
         gap: 0.45rem !important;
@@ -33,39 +35,23 @@ st.markdown(
     .stExpander {
         margin-bottom: 0.4rem !important;
     }
-        .stDownloadButton > button {
+    .stDownloadButton > button {
         padding: 0.25rem 0.6rem !important;
         font-size: 13px !important;
         min-height: 2.1rem !important;
         width: 100% !important;
     }
-            .stTabs [data-baseweb="tab-list"],
+    .stTabs [data-baseweb="tab-list"],
     div[data-baseweb="tab-list"] {
-        display: flex !important;
-        flex-wrap: wrap !important;
-        overflow-x: visible !important;
-        gap: 4px 6px !important;
+        gap: 6px !important;
     }
-    .stTabs [data-baseweb="tab-list"] > button,
-    div[data-baseweb="tab-list"] > button {
-        flex: 0 0 calc(16.66% - 6px) !important;
-        max-width: calc(16.66% - 6px) !important;
-        min-width: 130px !important;
-        padding: 5px 4px !important;
-        font-size: 12.5px !important;
-        justify-content: center !important;
+    .stTabs [data-baseweb="tab-list"] button,
+    div[data-baseweb="tab-list"] button {
+        padding: 4px 6px !important;
+        font-size: 12px !important;
         white-space: nowrap !important;
-        border: 1px solid rgba(128, 128, 128, 0.25) !important;
-        border-radius: 6px !important;
     }
-    .stTabs [data-baseweb="tab-list"] > button[aria-selected="true"] {
-        border-color: #ff4b4b !important;
-        background-color: rgba(255, 75, 75, 0.08) !important;
-    }
-    div[data-baseweb="tab-highlight"],
-    div[data-baseweb="tab-border"] {
-        display: none !important;
-    }
+
 
     @media (max-width: 768px) {
         .block-container {
@@ -2856,17 +2842,17 @@ with col_top2:
     flik_topp_tab,
     flik_faq,
     flik_admin
-) = st.tabs([
-    "⚽ Stryktipset – Live",
-    "⚽ Europatipset – Live",
-    "⚽ Topptipset – Live",
-    "🔮 Provspela senaste",
-    "🧪 Torrspel & Tidsanalys",
-    "🔍 Analys & Lärdomar",
-    "📅 Spelkalender",
-    "📊 Stryktipset – Tabell",
-    "📊 Europatipset – Tabell",
-    "📊 Topptipset – Tabell",
+]) = st.tabs([
+    "⚽ Stryk Live",
+    "⚽ Europa Live",
+    "⚽ Topp Live",
+    "🔮 Provspela",
+    "🧪 Torrspel",
+    "🔍 Analys",
+    "📅 Kalender",
+    "📊 Stryk Tabell",
+    "📊 Europa Tabell",
+    "📊 Topp Tabell",
     "❓ FAQ",
     "🔒 Spelläggare"
 ])
