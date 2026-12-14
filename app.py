@@ -2764,21 +2764,25 @@ with col_top_swish:
     with sw_c1:
         if qr_fil:
             st.image(qr_fil, width=95)
+            with open(qr_fil, "rb") as f_qr:
+                st.download_button(
+                    "📥 Spara QR",
+                    data=f_qr.read(),
+                    file_name=qr_fil,
+                    mime="image/png",
+                    key="dl_swish_qr_btn"
+                )
         else:
             st.image("https://qrserver.com", width=95)
     with sw_c2:
         st.markdown(
-            '<div style="background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 10px; border-radius:10px; color:white; line-height:1.3; margin-bottom:6px;">'
+            '<div style="background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 10px; border-radius:10px; color:white; line-height:1.3; margin-bottom:4px;">'
             '<div style="font-weight:700; font-size:13px;">💚 Swisha andel (10%)</div>'
-            '<div style="font-size:13px; font-weight:700; background:rgba(0,0,0,0.25); padding:3px 6px; border-radius:4px; margin-top:4px; font-family:monospace;">070-446 24 37</div>'
+            '<div style="font-size:11px; opacity:0.95;">Skanna QR, spara bild eller kopiera nr:</div>'
             '</div>',
             unsafe_allow_html=True
         )
-        st.link_button(
-            "📱 Öppna Swish",
-            "https://swish.nu",
-            use_container_width=True
-        )
+        st.code("0704462437", language=None)
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
