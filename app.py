@@ -3405,36 +3405,75 @@ with flik_admin:
             else:
                 st.warning(f"⚪ **{sp_namn_rad}** – Ingen aktiv kupong just nu.")
 
-        # 2. Spela med decimal-multiplikator (t.ex. 130 kr -> 100 kr x 1,3)
-        with st.expander("🔢 Spela med valfri pott & decimal-multiplikator (t.ex. 130 kr = 100 kr × 1,3)", expanded=True):
+                # 2. Spela med valfri pott & val mellan andelsviktning och unika rader
+        with st.expander("🔢 Spela med valfri pott (Välj mellan Grundsystem × multiplikator eller Unika rader)", expanded=True):
             c_dec1, c_dec2, c_dec3 = st.columns([1.2, 1.2, 1.0])
             with c_dec1:
-                dec_spel = st.selectbox("Spel för decimalupplägg", ["Stryktipset", "Europatipset", "Topptipset"], key="dec_spel_val")
+                dec_spel = st.selectbox("Spel för valfri pott", ["Stryktipset", "Europatipset", "Topptipset"], key="dec_spel_val")
             with c_dec2:
-                onskad_pott = st.number_input("Önskad total insats (kr)", min_value=10.0, max_value=50000.0, value=130.0, step=10.0, key="dec_pott_val")
+                onskad_pott = st.number_input("Önskad total insats / sålda andelar (kr)", min_value=10, max_value=50000, value=180, step=10, key="dec_pott_val")
             with c_dec3:
                 bas_nivaer = [n for n in TORRSPEL_NIVAER if n <= onskad_pott] or [100]
                 vald_bas = st.selectbox("Grundsystem (rader)", bas_nivaer, index=len(bas_nivaer) - 1, key="dec_bas_val")
 
-            dec_mult = round(float(onskad_pott) / float(vald_bas), 4)
-            st.info(
-                f"💡 **Upplägg:** Grundfil på **{vald_bas} rader ({vald_bas} kr)** multiplicerat med **{dec_mult:.2f}×** = **{vald_bas * dec_mult:.2f} kr** totalt. "
-                f"*(Obs: Svenska Spels `.txt`-import stöder hela kronor per rad, så `.txt`-filen skapas med **{vald_bas} rader** där du ställer in multiplikator/radinsats eller lämnar in 1 grundfil + ev. andel/fler system).*"
+            tot_mal_rader = int(onskad_pott)
+            dec_mult = round(tot_mal_rader / float(vald_bas), 2)
+            hela_kopior = tot_mal_rader // int(vald_bas)
+            extra_topprader = tot_mal_rader % int(vald_bas)
+
+            rek_ar_viktad = dec_spel in ("Europatipset", "Topptipset")
+            opt_viktad_txt = f"🎯 Viktat grundsystem: {vald_bas} rader × {dec_mult:.2f} (100 grund + {extra_topprader} topprader)" + (" ⭐ Rek." if rek_ar_viktad else "")
+            opt_unika_txt = f"🌐 Bred täckning: {tot_mal_rader} helt unika rader (1×)" + (" ⭐ Rek." if not rek_ar_viktad else "")
+
+            val_strategi = st.radio(
+                "Välj radstrategi för potten:",
+                [opt_viktad_txt, opt_unika_txt],
+                index=0 if rek_ar_viktad else 1,
+                key="dec_strategi_val"
             )
+
             omg_dec, m_dec, s_dec, _, _, stopp_dec = hamta_kupong_och_resultat(dec_spel, None, returnera_spelstopp=True)
             if m_dec and str(omg_dec).isdigit():
                 d_dec_ren = stopp_dec.strftime("%Y-%m-%d") if stopp_dec else date.today().isoformat()
-                v_dec, _ = kor_super_reducering_app(dec_spel, s_dec, int(vald_bas))
-                r_dec_str = [list(r) for r in np.array(["1", "X", "2"])[v_dec]]
-                dec_filer = bygg_svenska_spel_txt_filer(dec_spel, omg_dec, d_dec_ren, r_dec_str, mult=1, tid_tagg=f"bas{vald_bas}_x{str(dec_mult).replace('.', '_')}")
+                tecken_map_dec = np.array(["1", "X", "2"])
+
+                if val_strategi == opt_viktad_txt:
+                    v_dec, snitt_ev_dec = kor_super_reducering_app(dec_spel, s_dec, int(vald_bas))
+                    r_dec_bas = [list(r) for r in tecken_map_dec[v_dec]]
+                    r_dec_komplett = (r_dec_bas * hela_kopior) + r_dec_bas[:extra_topprader]
+                    fil_tagg = f"bas{vald_bas}_x{str(dec_mult).replace('.', '_')}"
+                    st.info(
+                        f"💡 **Viktat upplägg ({tot_mal_rader} kr | Snitt-EV {snitt_ev_dec:.2f}x):** "
+                        f"Filen innehåller **{vald_bas} grundrader × {hela_kopior}** + de **{extra_topprader} vassaste toppraderna** = **{tot_mal_rader} rader**."
+                    )
+                else:
+                    v_dec, snitt_ev_dec = kor_super_reducering_app(dec_spel, s_dec, tot_mal_rader)
+                    r_dec_komplett = [list(r) for r in tecken_map_dec[v_dec]]
+                    fil_tagg = f"unika_{tot_mal_rader}kr"
+                    st.info(
+                        f"💡 **Bred täckning ({tot_mal_rader} kr | Snitt-EV {snitt_ev_dec:.2f}x):** "
+                        f"Filen innehåller **{len(r_dec_komplett)} helt unika rader** utan dubbletter för maximal matchtäckning."
+                    )
+
+                dec_filer = bygg_svenska_spel_txt_filer(
+                    dec_spel,
+                    omg_dec,
+                    d_dec_ren,
+                    r_dec_komplett,
+                    mult=1,
+                    tid_tagg=fil_tagg
+                )
                 for fn_d, fdata_d, ant_d in dec_filer:
                     st.download_button(
-                        f"📥 Ladda ner {fn_d} ({ant_d} rader – spela × {dec_mult:.2f})",
+                        f"📥 Ladda ner {fn_d} ({ant_d} rader = {ant_d} kr – redo för Tillsammans)",
                         data=fdata_d,
                         file_name=fn_d,
                         mime="text/plain",
                         key=f"dl_dec_{fn_d}"
                     )
+            else:
+                st.warning(f"Ingen öppen kupong för {dec_spel} just nu.")
+
 
         # 2b. Testrad 1 kr – Högst sannolikhet (Öppnas & skapas automatiskt 3 dagar / 72h före spelstopp)
         with st.expander("🧪 Testrad 1 kr – Högst sannolikhet & låg utdelning (Öppen 3 dagar före spelstopp)", expanded=True):
