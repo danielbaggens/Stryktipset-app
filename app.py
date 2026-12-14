@@ -2842,7 +2842,7 @@ with col_top2:
     flik_topp_tab,
     flik_faq,
     flik_admin
-]) = st.tabs([
+) = st.tabs([
     "⚽ Stryk Live",
     "⚽ Europa Live",
     "⚽ Topp Live",
