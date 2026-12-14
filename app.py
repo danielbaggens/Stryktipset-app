@@ -2752,7 +2752,14 @@ with col_top1:
         type="primary"
     )
 with col_top_swish:
-    qr_fil = next((fn for fn in ("swish_qr.png", "swish_qr.jpg", "swish_qr.jpeg", "swish_qr.PNG") if os.path.exists(fn)), None)
+    qr_fil = next(
+        (
+            fn for fn in os.listdir(".")
+            if fn.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+            and ("swish" in fn.lower() or "qr" in fn.lower())
+        ),
+        None
+    )
     sw_c1, sw_c2 = st.columns([1, 1.5])
     with sw_c1:
         if qr_fil:
