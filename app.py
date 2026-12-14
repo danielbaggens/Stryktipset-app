@@ -2757,21 +2757,18 @@ with col_top_swish:
     if os.path.exists("swish_qr.png"):
         with open("swish_qr.png", "rb") as f_sw:
             b64_sw = base64.b64encode(f_sw.read()).decode("utf-8")
-        swish_img_html = f'<img src="data:image/png;base64,{b64_sw}" alt="Swish QR" style="width:74px; height:auto; border-radius:8px; background:white; padding:2px;" />'
+        swish_img_html = f'<img src="data:image/png;base64,{b64_sw}" alt="Swish QR" style="width:74px; height:auto; border-radius:8px; background:white; padding:2px; flex-shrink:0;" />'
 
-    st.markdown(
-        f"""
-        <div style="display:flex; align-items:center; gap:10px; background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 12px; border-radius:10px; color:white;">
-            {swish_img_html}
-            <div style="line-height:1.25;">
-                <div style="font-weight:700; font-size:13px;">💚 Swisha andel (10% Stryktipset)</div>
-                <div style="font-size:12px; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:4px; margin-top:3px; font-family:monospace;">070-446 24 37</div>
-                <a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%20Stryktipset%22%2C%22editable%22%3Atrue%7D%7D" style="display:inline-block; margin-top:5px; padding:3px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">📱 Öppna Swish i mobilen</a>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
+    swish_box = (
+        '<div style="display:flex; align-items:center; gap:10px; background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 12px; border-radius:10px; color:white;">'
+        f'{swish_img_html}'
+        '<div style="line-height:1.25;">'
+        '<div style="font-weight:700; font-size:13px;">💚 Swisha andel (10% Stryktipset)</div>'
+        '<div style="font-size:12px; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:4px; margin-top:3px; font-family:monospace;">070-446 24 37</div>'
+        '<a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%20Stryktipset%22%2C%22editable%22%3Atrue%7D%7D" style="display:inline-block; margin-top:5px; padding:3px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">📱 Öppna Swish i mobilen</a>'
+        '</div></div>'
     )
+    st.markdown(swish_box, unsafe_allow_html=True)
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
@@ -2840,7 +2837,7 @@ with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (
                 st.info(f"**{sp_opt} – Ingen öppen kupong**\n\nVäntar på nästa omgång.")
                 st.caption("Beräkningen tänds automatiskt så fort Svenska Spel släpper kupongen.")
 
-            st.caption(
+    st.caption(
         "ℹ️ **Så räknas optimal insats ut i realtid:** Modellen testar systemstorlekar från **100 till 5 000 kr** mot Svenska Folkets aktuella streckprocent "
         "och väger samman tre faktorer: **(1) Spelvärde (EV)** – hur många rader som har positivt övervärde, **(2) Förväntad utdelning** – favoritbetonade kuponger "
         "ger låg utdelning och spelas koncentrerat (**100 kr × multiplikator** för att slippa spä ut med svaga rader), medan skrällvänliga kuponger i starka månader "
