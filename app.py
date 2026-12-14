@@ -3268,24 +3268,39 @@ with flik_faq:
 with flik_admin:
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
-    if losen == ADMIN_LOSENORD:
+        if losen == ADMIN_LOSENORD:
         st.success("Inloggad som spelläggare")
         if "hist_upd_msg" in st.session_state:
             st.success(st.session_state["hist_upd_msg"])
 
-        if os.path.exists(CACHE_FIL):
-            st_c = os.stat(CACHE_FIL)
-            sen_c_tid = datetime.fromtimestamp(st_c.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
-            with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
-                cache_json_str = f_cache_dl.read()
-            st.download_button(
-                f"💾 Ladda ner uppdaterad app_historik_cache.json för GitHub (Auto-synkad {sen_c_tid})",
-                data=cache_json_str,
-                file_name="app_historik_cache.json",
-                mime="application/json",
-                type="primary",
-                key="dl_cache_json"
-            )
+        col_h1, col_h2 = st.columns(2)
+        with col_h1:
+            if st.button("🔄 Uppdatera historikdatabasen till idag (2026-12-14)", type="primary", key="btn_upd_hist_nu"):
+                p_bar = st.progress(0.0, text="Hämtar nya avslutade omgångar från Svenska Spel...")
+                tot_ny, per_sp = uppdatera_historik_cache_till_idag(max_nya_per_spel=25, progress_bar=p_bar)
+                p_bar.empty()
+                st.session_state["hist_upd_msg"] = (
+                    f"Klart! Lade till {tot_ny} nya omgångar "
+                    f"(Stryktipset: +{per_sp.get('Stryktipset', 0)}, "
+                    f"Europatipset: +{per_sp.get('Europatipset', 0)}, "
+                    f"Topptipset: +{per_sp.get('Topptipset', 0)})."
+                )
+                st.rerun()
+
+        with col_h2:
+            if os.path.exists(CACHE_FIL):
+                st_c = os.stat(CACHE_FIL)
+                sen_c_tid = datetime.fromtimestamp(st_c.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
+                with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
+                    cache_json_str = f_cache_dl.read()
+                st.download_button(
+                    f"💾 Ladda ner uppdaterad app_historik_cache.json för GitHub ({sen_c_tid})",
+                    data=cache_json_str,
+                    file_name="app_historik_cache.json",
+                    mime="application/json",
+                    key="dl_cache_json"
+                )
+
         with st.expander("🩺 Diagnostik: Filer på servern, Cache-status & Svenska Spels API", expanded=False):
             if st.button("🔍 Kör API- & cache-diagnostik nu", key="btn_api_diag"):
                 st.markdown("**1. Filer på servern just nu:**")
