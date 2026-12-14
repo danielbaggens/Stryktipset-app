@@ -1272,10 +1272,18 @@ def kor_en_bevakningskontroll():
 
 
 def bakgrunds_bevakningsloop():
-
+    senaste_full_synk_dag = ""
     while True:
         kor_en_bevakningskontroll()
+        idag_nu = datetime.now(SV_TZ).date().isoformat()
+        if senaste_full_synk_dag != idag_nu:
+            try:
+                uppdatera_historik_cache_till_idag(max_nya_per_spel=60)
+                senaste_full_synk_dag = idag_nu
+            except Exception:
+                pass
         time.sleep(60)
+
 
 @st.cache_resource
 def starta_bakgrundstrad():
@@ -2786,7 +2794,8 @@ with col_top_swish:
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
-
+if not os.path.exists(CACHE_FIL):
+    uppdatera_historik_cache_till_idag(max_nya_per_spel=350)
 _cache_status = ladda_cache()
 _status_delar = []
 for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
