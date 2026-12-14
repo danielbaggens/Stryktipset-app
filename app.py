@@ -2767,14 +2767,24 @@ with col_top_swish:
         else:
             st.image("https://qrserver.com", width=95)
     with sw_c2:
-        swish_box = (
-            '<div style="background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 10px; border-radius:10px; color:white; line-height:1.25;">'
-            '<div style="font-weight:700; font-size:13px;">💚 Swisha andel (10%)</div>'
-            '<div style="font-size:12px; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:4px; margin-top:3px; font-family:monospace;">070-446 24 37</div>'
-            '<a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%22%2C%22editable%22%3Atrue%7D%7D" style="display:inline-block; margin-top:5px; padding:3px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">📱 Öppna Swish i mobilen</a>'
-            '</div>'
-        )
-        st.markdown(swish_box, unsafe_allow_html=True)
+        swish_html = """
+        <div style="background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 10px; border-radius:10px; color:white; font-family:sans-serif; line-height:1.3;">
+            <div style="font-weight:700; font-size:13px;">💚 Swisha andel (10%)</div>
+            <div style="font-size:13px; font-weight:700; background:rgba(0,0,0,0.25); padding:3px 6px; border-radius:4px; margin-top:4px; font-family:monospace;">070-446 24 37</div>
+            <div style="margin-top:6px; display:flex; gap:5px; flex-wrap:wrap;">
+                <a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22amount%22%3A%7B%22value%22%3A0%2C%22editable%22%3Atrue%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%22%2C%22editable%22%3Atrue%7D%7D"
+                   target="_top"
+                   style="padding:4px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">
+                   📱 Öppna Swish
+                </a>
+                <button onclick="navigator.clipboard.writeText('0704462437'); this.innerText='✅ Kopierat!';"
+                        style="padding:4px 8px; background:rgba(255,255,255,0.2); color:white; border:1px solid white; font-weight:700; font-size:11px; border-radius:5px; cursor:pointer;">
+                    📋 Kopiera nr
+                </button>
+            </div>
+        </div>
+        """
+        components.html(swish_html, height=112)
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
