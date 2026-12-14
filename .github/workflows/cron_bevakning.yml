@@ -18,7 +18,7 @@ jobs:
           with sync_playwright() as p:
               browser = p.chromium.launch(headless=True)
               page = browser.new_page()
-              page.goto("https://streamlit.app", timeout=60000)
+              page.goto("https://stryktipset-app-danielbaggens.streamlit.app/?cron=1", timeout=60000)
               page.wait_for_timeout(15000)
               browser.close()
           '
