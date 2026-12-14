@@ -39,23 +39,34 @@ st.markdown(
         min-height: 2.1rem !important;
         width: 100% !important;
     }
-        div[data-baseweb="tab-list"] {
-        display: grid !important;
-        grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+            .stTabs [data-baseweb="tab-list"],
+    div[data-baseweb="tab-list"] {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        overflow-x: visible !important;
         gap: 4px 6px !important;
-        overflow: visible !important;
     }
-    div[data-baseweb="tab-list"] button {
-        width: 100% !important;
+    .stTabs [data-baseweb="tab-list"] > button,
+    div[data-baseweb="tab-list"] > button {
+        flex: 0 0 calc(16.66% - 6px) !important;
+        max-width: calc(16.66% - 6px) !important;
+        min-width: 130px !important;
         padding: 5px 4px !important;
         font-size: 12.5px !important;
         justify-content: center !important;
         white-space: nowrap !important;
+        border: 1px solid rgba(128, 128, 128, 0.25) !important;
+        border-radius: 6px !important;
+    }
+    .stTabs [data-baseweb="tab-list"] > button[aria-selected="true"] {
+        border-color: #ff4b4b !important;
+        background-color: rgba(255, 75, 75, 0.08) !important;
     }
     div[data-baseweb="tab-highlight"],
     div[data-baseweb="tab-border"] {
         display: none !important;
     }
+
     @media (max-width: 768px) {
         .block-container {
             padding-left: 0.7rem !important;
