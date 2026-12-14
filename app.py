@@ -33,11 +33,20 @@ st.markdown(
     .stExpander {
         margin-bottom: 0.4rem !important;
     }
-    .stDownloadButton > button {
+        .stDownloadButton > button {
         padding: 0.25rem 0.6rem !important;
         font-size: 13px !important;
         min-height: 2.1rem !important;
         width: 100% !important;
+    }
+    div[data-baseweb="tab-list"] {
+        flex-wrap: wrap !important;
+        gap: 2px 6px !important;
+    }
+    div[data-baseweb="tab-list"] button {
+        padding-top: 4px !important;
+        padding-bottom: 4px !important;
+        font-size: 13px !important;
     }
     @media (max-width: 768px) {
         .block-container {
@@ -2995,7 +3004,7 @@ with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla 
                         hide_index=True
                     )
 
-                with st.expander(f"👁️ Alla 10 rader ({sp_dunder})", expanded=False):
+                with st.expander(f"👁️ Alla 10 rader ({sp_dunder})", expanded=True):
                     forhand_rader = []
                     for r_nr, (rad_tecken, rad_utd, rad_ev) in enumerate(zip(rader_10_str, valda_utd_10, valda_ev_10), start=1):
                         rad_obj = {
@@ -3038,7 +3047,7 @@ with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla 
                             mime="text/plain",
                             key=f"pub_dl_test1kr_{sp_test}_{fn_ts}"
                         )
-                    with st.expander(f"📋 Så ligger spelet: Matchöversikt ({sp_test} #{omg_ts})", expanded=False):
+                    with st.expander(f"📋 Så ligger spelet: Matchöversikt ({sp_test} #{omg_ts})", expanded=True):
                         st.dataframe(
                             pd.DataFrame(_bygg_matchoversikt_for_rader(m_ts, [rad_1kr_str])),
                             use_container_width=True,
@@ -3279,31 +3288,19 @@ with flik_admin:
         if "hist_upd_msg" in st.session_state:
             st.success(st.session_state["hist_upd_msg"])
 
-        col_h1, col_h2 = st.columns(2)
-        with col_h1:
-            if st.button("📥 Uppdatera hela historikdatabasen (2021 → idag) för alla 3 spel", type="primary", key="upd_hist_idag"):
-                p_bar = st.progress(0.0, text="Startar hämtning av historiska omgångar fram till idag...")
-                antal_nya, per_sp = uppdatera_historik_cache_till_idag(max_nya_per_spel=2200, progress_bar=p_bar)
-                p_bar.empty()
-                st.session_state["hist_upd_msg"] = (
-                    f"Klart! **{antal_nya} nya omgångar** tillagda "
-                    f"(Stryktipset: {per_sp.get('Stryktipset', 0)} st, "
-                    f"Europatipset: {per_sp.get('Europatipset', 0)} st, "
-                    f"Topptipset: {per_sp.get('Topptipset', 0)} st)!"
-                )
-                st.rerun()
-
-        with col_h2:
-            if os.path.exists(CACHE_FIL):
-                with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
-                    cache_json_str = f_cache_dl.read()
-                st.download_button(
-                    "💾 Ladda ner uppdaterad app_historik_cache.json (spara på GitHub)",
-                    data=cache_json_str,
-                    file_name="app_historik_cache.json",
-                    mime="application/json",
-                    key="dl_cache_json"
-                )
+        if os.path.exists(CACHE_FIL):
+            st_c = os.stat(CACHE_FIL)
+            sen_c_tid = datetime.fromtimestamp(st_c.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
+            with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
+                cache_json_str = f_cache_dl.read()
+            st.download_button(
+                f"💾 Ladda ner uppdaterad app_historik_cache.json för GitHub (Auto-synkad {sen_c_tid})",
+                data=cache_json_str,
+                file_name="app_historik_cache.json",
+                mime="application/json",
+                type="primary",
+                key="dl_cache_json"
+            )
         with st.expander("🩺 Diagnostik: Filer på servern, Cache-status & Svenska Spels API", expanded=False):
             if st.button("🔍 Kör API- & cache-diagnostik nu", key="btn_api_diag"):
                 st.markdown("**1. Filer på servern just nu:**")
@@ -3604,7 +3601,7 @@ with flik_admin:
                                 key=f"dl_dunder_{sp_dunder}_{fn_du}"
                             )
 
-                        with st.expander(f"👁️ Förhandsvisning: 10 rader ({sp_dunder})", expanded=False):
+                        with st.expander(f"👁️ Förhandsvisning: 10 rader ({sp_dunder})", expanded=True):
                             forhand_rader = []
                             for r_nr, (rad_tecken, rad_utd, rad_ev) in enumerate(zip(rader_10_str, valda_utd_10, valda_ev_10), start=1):
                                 rad_obj = {
@@ -3652,8 +3649,6 @@ with flik_admin:
                 )
 
                 tecken_map_pkt = np.array(["1", "X", "2"])
-                visad_tid_rubrik = nu_hamtad_vis if vald_tid_sp == "nu" else (oppning_tid if vald_tid_sp == "oppning" else torr_obj.get(f"skapad_{vald_tid_sp.replace('_fore', '')}", vald_tid_sp))
-                st.caption(f"🕒 **Hämtad:** {visad_tid_rubrik} | Klicka på valfritt belopp nedan för att ladda ner färdig `.txt`-fil:")
                 cols_bel = st.columns(4)
                 for b_idx, bel_p in enumerate(TORRSPEL_NIVAER):
                     if sp_namn_rad == "Topptipset" and int(bel_p) > 1000:
@@ -3688,12 +3683,14 @@ with flik_admin:
                             del_p_etikett = f" [{del_pi}/{tot_delar_pkt}]" if tot_delar_pkt > 1 else ""
                             insats_txt = f" ×{mult_p}" if mult_p > 1 else ""
                             st.download_button(
-                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p}r{insats_txt})",
+                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p}r{insats_txt}) · {etikett_tid}",
                                 data=fdata_p,
                                 file_name=fn_p,
                                 mime="text/plain",
                                 key=f"dl_direct_{sp_namn_rad}_{omg_rad}_{fn_p}"
                             )
+
+
 
 
                 # Jämförelse av spelfördelning & radändringar mellan alla sparade tidpunkter
