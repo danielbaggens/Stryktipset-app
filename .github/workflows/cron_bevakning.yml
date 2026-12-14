@@ -2,12 +2,23 @@ name: Bevakning och klara txt-filer
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 jobs:
   ping-app:
     runs-on: ubuntu-latest
     steps:
-      - name: Väck appen och kör bevakning
-        run: curl -s -L "https://stryktipset-app-danielbaggens.streamlit.app/?cron=1" > /dev/null
+      - name: Starta riktig webbläsare och väck Streamlit-motorn
+        run: |
+          python -m pip install --quiet playwright
+          playwright install chromium
+          python -c '
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              page.goto("https://streamlit.app", timeout=60000)
+              page.wait_for_timeout(15000)
+              browser.close()
+          '
