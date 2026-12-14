@@ -2752,24 +2752,22 @@ with col_top1:
         type="primary"
     )
 with col_top_swish:
-    import base64
-    if os.path.exists("swish_qr.png"):
-        with open("swish_qr.png", "rb") as f_sw:
-            b64_sw = base64.b64encode(f_sw.read()).decode("utf-8")
-        qr_src = f"data:image/png;base64,{b64_sw}"
-    else:
-        qr_src = "https://qrserver.com"
-
-    swish_box = (
-        '<div style="display:flex; align-items:center; gap:10px; background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 12px; border-radius:10px; color:white;">'
-        f'<img src="{qr_src}" alt="Swish QR" style="width:74px; height:auto; border-radius:8px; background:white; padding:3px; flex-shrink:0;" />'
-        '<div style="line-height:1.25;">'
-        '<div style="font-weight:700; font-size:13px;">💚 Swisha andel (10%)</div>'
-        '<div style="font-size:12px; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:4px; margin-top:3px; font-family:monospace;">070-446 24 37</div>'
-        '<a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%22%2C%22editable%22%3Atrue%7D%7D" style="display:inline-block; margin-top:5px; padding:3px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">📱 Öppna Swish i mobilen</a>'
-        '</div></div>'
-    )
-    st.markdown(swish_box, unsafe_allow_html=True)
+    qr_fil = next((fn for fn in ("swish_qr.png", "swish_qr.jpg", "swish_qr.jpeg", "swish_qr.PNG") if os.path.exists(fn)), None)
+    sw_c1, sw_c2 = st.columns([1, 1.5])
+    with sw_c1:
+        if qr_fil:
+            st.image(qr_fil, width=95)
+        else:
+            st.image("https://qrserver.com", width=95)
+    with sw_c2:
+        swish_box = (
+            '<div style="background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 10px; border-radius:10px; color:white; line-height:1.25;">'
+            '<div style="font-weight:700; font-size:13px;">💚 Swisha andel (10%)</div>'
+            '<div style="font-size:12px; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:4px; margin-top:3px; font-family:monospace;">070-446 24 37</div>'
+            '<a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%22%2C%22editable%22%3Atrue%7D%7D" style="display:inline-block; margin-top:5px; padding:3px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">📱 Öppna Swish i mobilen</a>'
+            '</div>'
+        )
+        st.markdown(swish_box, unsafe_allow_html=True)
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
