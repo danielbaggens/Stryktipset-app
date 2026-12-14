@@ -22,6 +22,23 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+    .block-container {
+        padding-top: 1.5rem !important;
+        padding-bottom: 1.5rem !important;
+        max-width: 1400px !important;
+    }
+    div[data-testid="stVerticalBlock"] > div {
+        gap: 0.45rem !important;
+    }
+    .stExpander {
+        margin-bottom: 0.4rem !important;
+    }
+    .stDownloadButton > button {
+        padding: 0.25rem 0.6rem !important;
+        font-size: 13px !important;
+        min-height: 2.1rem !important;
+        width: 100% !important;
+    }
     @media (max-width: 768px) {
         .block-container {
             padding-left: 0.7rem !important;
@@ -1273,17 +1290,21 @@ def kor_en_bevakningskontroll():
 
 def bakgrunds_bevakningsloop():
     senaste_full_synk_dag = ""
+    time.sleep(5)  # Låt gränssnittet ladda klart först
+    try:
+        _spara_uppstarts_snapshot_alla_spel()
+    except Exception:
+        pass
     while True:
         kor_en_bevakningskontroll()
         idag_nu = datetime.now(SV_TZ).date().isoformat()
         if senaste_full_synk_dag != idag_nu:
             try:
-                uppdatera_historik_cache_till_idag(max_nya_per_spel=60)
+                uppdatera_historik_cache_till_idag(max_nya_per_spel=40)
                 senaste_full_synk_dag = idag_nu
             except Exception:
                 pass
         time.sleep(60)
-
 
 @st.cache_resource
 def starta_bakgrundstrad():
@@ -2794,8 +2815,7 @@ with col_top_swish:
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
-if not os.path.exists(CACHE_FIL):
-    uppdatera_historik_cache_till_idag(max_nya_per_spel=350)
+
 _cache_status = ladda_cache()
 _status_delar = []
 for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
@@ -2835,8 +2855,6 @@ def _spara_uppstarts_snapshot_alla_spel():
         except Exception:
             continue
     return tid_vis
-
-_senast_hamtad_tid = _spara_uppstarts_snapshot_alla_spel()
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _hamta_optimal_insats_panel_cache():
@@ -3634,9 +3652,10 @@ with flik_admin:
                 )
 
                 tecken_map_pkt = np.array(["1", "X", "2"])
-                cols_bel = st.columns(3)
+                visad_tid_rubrik = nu_hamtad_vis if vald_tid_sp == "nu" else (oppning_tid if vald_tid_sp == "oppning" else torr_obj.get(f"skapad_{vald_tid_sp.replace('_fore', '')}", vald_tid_sp))
+                st.caption(f"🕒 **Hämtad:** {visad_tid_rubrik} | Klicka på valfritt belopp nedan för att ladda ner färdig `.txt`-fil:")
+                cols_bel = st.columns(4)
                 for b_idx, bel_p in enumerate(TORRSPEL_NIVAER):
-                    # På Topptipset: använd radinsats 3 eller 5 för belopp > 1000 kr så att hela systemet ryms i 1 enda .txt-fil
                     if sp_namn_rad == "Topptipset" and int(bel_p) > 1000:
                         mult_p = 5 if int(bel_p) >= 3000 else 3
                         unika_mal = int(bel_p) // mult_p
@@ -3664,17 +3683,18 @@ with flik_admin:
 
                     pkt_filer = bygg_svenska_spel_txt_filer(sp_namn_rad, omg_rad, d_pkt_ren, r_str_p, mult=mult_p, tid_tagg=tid_tagg_p)
                     tot_delar_pkt = len(pkt_filer)
-                    with cols_bel[b_idx % 3]:
+                    with cols_bel[b_idx % 4]:
                         for del_pi, (fn_p, fdata_p, ant_p) in enumerate(pkt_filer, start=1):
-                            del_p_etikett = f" [Del {del_pi}/{tot_delar_pkt}]" if tot_delar_pkt > 1 else ""
-                            insats_txt = f" × {mult_p} kr" if mult_p > 1 else ""
+                            del_p_etikett = f" [{del_pi}/{tot_delar_pkt}]" if tot_delar_pkt > 1 else ""
+                            insats_txt = f" ×{mult_p}" if mult_p > 1 else ""
                             st.download_button(
-                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p} rader{insats_txt} | {etikett_tid})",
+                                f"📥 {bel_p} kr{del_p_etikett} ({ant_p}r{insats_txt})",
                                 data=fdata_p,
                                 file_name=fn_p,
                                 mime="text/plain",
                                 key=f"dl_direct_{sp_namn_rad}_{omg_rad}_{fn_p}"
                             )
+
 
                 # Jämförelse av spelfördelning & radändringar mellan alla sparade tidpunkter
                 tillgangliga_tider = [k for k in ["2h", "1h", "30min", "15min"] if f"nivaer_{k}" in torr_obj]
