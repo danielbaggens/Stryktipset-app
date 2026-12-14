@@ -79,60 +79,7 @@ def bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, datum_str, rader_lista, mu
         filer.append((filnamn, innehall, len(del_rader)))
     return filer
 
-def bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu):
-    cfg = SPEL_KONFIG[spel_namn]
-    antal_m = cfg["matcher"]
-    utd_f = 0.65 if antal_m == 13 else 0.725
-    tecken_map = ["1", "X", "2"]
-    basta_idx = np.argmax(streck_nu[:antal_m], axis=1)
-    rad_str = [tecken_map[int(i)] for i in basta_idx]
-    valda_streck = streck_nu[np.arange(antal_m), basta_idx]
-    sann_rad = float(np.prod(valda_streck / 100.0))
-    est_utd = (1.0 / max(sann_rad, 1e-9)) * utd_f
-    return rad_str, sann_rad * 100.0, est_utd
-
-def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
-    if not str(omgang_nr).isdigit():
-        return None
-    os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
-    d_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
-    rad_str, _, _ = bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu)
-    txt_delar = bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, d_ren, [rad_str], mult=1, tid_tagg="test_1kr")
-    for fn, innehall, _ in txt_delar:
-        sokvag = os.path.join(KLARA_TXT_MAPP, fn)
-        if not os.path.exists(sokvag):
-            with open(sokvag, "w", encoding="utf-8") as f_txt:
-                f_txt.write(innehall)
-    return txt_delar[0] if txt_delar else None
-
-def bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu):
-    cfg = SPEL_KONFIG[spel_namn]
-    antal_m = cfg["matcher"]
-    utd_f = 0.65 if antal_m == 13 else 0.725
-    tecken_map = ["1", "X", "2"]
-    basta_idx = np.argmax(streck_nu[:antal_m], axis=1)
-    rad_str = [tecken_map[int(i)] for i in basta_idx]
-    valda_streck = streck_nu[np.arange(antal_m), basta_idx]
-    sann_rad = float(np.prod(valda_streck / 100.0))
-    est_utd = (1.0 / max(sann_rad, 1e-9)) * utd_f
-    return rad_str, sann_rad * 100.0, est_utd
-
-def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
-    if not str(omgang_nr).isdigit():
-        return None
-    os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
-    d_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
-    rad_str, _, _ = bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu)
-    txt_delar = bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, d_ren, [rad_str], mult=1, tid_tagg="test_1kr")
-    for fn, innehall, _ in txt_delar:
-        sokvag = os.path.join(KLARA_TXT_MAPP, fn)
-        if not os.path.exists(sokvag):
-            with open(sokvag, "w", encoding="utf-8") as f_txt:
-                f_txt.write(innehall)
-    return txt_delar[0] if txt_delar else None
-
 def spara_klara_txt_paket_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt, tid_etikett):
-
     if not str(omgang_nr).isdigit():
         return []
     os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
@@ -150,6 +97,33 @@ def spara_klara_txt_paket_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt,
             sparade_filer.append((fn, innehall, ant_r, belopp))
     return sparade_filer
 
+
+
+def bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu):
+    cfg = SPEL_KONFIG[spel_namn]
+    antal_m = cfg["matcher"]
+    utd_f = 0.65 if antal_m == 13 else 0.725
+    tecken_map = ["1", "X", "2"]
+    basta_idx = np.argmax(streck_nu[:antal_m], axis=1)
+    rad_str = [tecken_map[int(i)] for i in basta_idx]
+    valda_streck = streck_nu[np.arange(antal_m), basta_idx]
+    sann_rad = float(np.prod(valda_streck / 100.0))
+    est_utd = (1.0 / max(sann_rad, 1e-9)) * utd_f
+    return rad_str, sann_rad * 100.0, est_utd
+
+def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
+    if not str(omgang_nr).isdigit():
+        return None
+    os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
+    d_ren = spelstopp_dt.strftime("%Y-%m-%d") if spelstopp_dt else date.today().isoformat()
+    rad_str, _, _ = bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu)
+    txt_delar = bygg_svenska_spel_txt_filer(spel_namn, omgang_nr, d_ren, [rad_str], mult=1, tid_tagg="test_1kr")
+    for fn, innehall, _ in txt_delar:
+        sokvag = os.path.join(KLARA_TXT_MAPP, fn)
+        if not os.path.exists(sokvag):
+            with open(sokvag, "w", encoding="utf-8") as f_txt:
+                f_txt.write(innehall)
+    return txt_delar[0] if txt_delar else None
 
 BEVAKNING_LAS = threading.Lock()
 SPEL_KONFIG = {
@@ -728,7 +702,8 @@ def kor_super_reducering_app(spel_namn, streck_m, max_budget):
     rad_streck = streck_m[match_idx, rader_bas]
     ssum = np.sum(rad_streck, axis=1)
 
-    m = (np.min(rad_streck, axis=1) >= 4.0) & (ssum >= s_low) & (ssum <= s_high)
+    min_streck_grans = 6.0 if spel_namn == "Topptipset" else 5.0
+    m = (np.min(rad_streck, axis=1) > min_streck_grans) & (ssum >= s_low) & (ssum <= s_high)
     s_blk = np.clip((ssum // 25).astype(int), 0, 44)
     m &= lut_sb[s_blk, byten_bas]
     sub_rader = rader_bas[m] if np.sum(m) >= max_budget else rader_bas
@@ -952,7 +927,18 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
         data = resp.json() if resp.status_code == 200 else {}
         draws_lista = data.get("draws", [])
         if spel_namn == "Topptipset":
-            draws_lista = [d for d in draws_lista if str(d.get("drawNumber", "")).isdigit() and int(d["drawNumber"]) >= 3000]
+            nu_check = datetime.now(SV_TZ)
+            giltiga_topp = []
+            for d in draws_lista:
+                if str(d.get("drawNumber", "")).isdigit() and int(d["drawNumber"]) >= 3000:
+                    st_tmp = tolka_spelstopp(d.get("closeTime") or d.get("regCloseTime"))
+                    if st_tmp is not None and st_tmp > nu_check:
+                        giltiga_topp.append((st_tmp, d))
+            if giltiga_topp:
+                giltiga_topp.sort(key=lambda x: x[0])
+                draws_lista = [x[1] for x in giltiga_topp]
+            else:
+                draws_lista = [d for d in draws_lista if str(d.get("drawNumber", "")).isdigit() and int(d["drawNumber"]) >= 3000]
         if draws_lista:
             draw = draws_lista[0]
         elif reserv_omgang is not None and str(reserv_omgang).isdigit():
@@ -1135,16 +1121,33 @@ def skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelsto
     post["omgang"] = omgang_nu
     post["spelstopp"] = spelstopp_dt.strftime("%Y-%m-%d %H:%M") if spelstopp_dt else post.get("spelstopp", "Okänd")
 
-    if tidpunkt_etikett in ("2h_fore", "1h_fore", "30min_fore", "15min_fore"):
-        kort_tagg = tidpunkt_etikett.replace("_fore", "")
-        post[f"skapad_{kort_tagg}"] = nu_sv.strftime("%Y-%m-%d %H:%M")
-        post[f"rekommendation_{kort_tagg}"] = "GRÖNT LJUS" if ska_spelas else "VILA"
-        post[f"ev_standard_{kort_tagg}"] = round(float(snitt_ev_std), 3)
-        post[f"nivaer_{kort_tagg}"] = system_per_niva
-        post[f"streck_{kort_tagg}"] = [[round(float(x), 1) for x in rad] for rad in streck_nu]
-        post["skapad"] = post[f"skapad_{kort_tagg}"]
-        post["rekommendation"] = post[f"rekommendation_{kort_tagg}"]
-        post["ev_standard"] = post[f"ev_standard_{kort_tagg}"]
+    if tidpunkt_etikett == "2h_fore":
+        post["skapad_2h"] = nu_sv.strftime("%Y-%m-%d %H:%M")
+        post["rekommendation_2h"] = "GRÖNT LJUS" if ska_spelas else "VILA"
+        post["ev_standard_2h"] = round(float(snitt_ev_std), 3)
+        post["nivaer_2h"] = system_per_niva
+        if "nivaer" not in post:
+            post["skapad"] = post["skapad_2h"]
+            post["rekommendation"] = post["rekommendation_2h"]
+            post["ev_standard"] = post["ev_standard_2h"]
+            post["nivaer"] = system_per_niva
+    elif tidpunkt_etikett == "1h_fore":
+        post["skapad_1h"] = nu_sv.strftime("%Y-%m-%d %H:%M")
+        post["rekommendation_1h"] = "GRÖNT LJUS" if ska_spelas else "VILA"
+        post["ev_standard_1h"] = round(float(snitt_ev_std), 3)
+        post["nivaer_1h"] = system_per_niva
+        post["skapad"] = post["skapad_1h"]
+        post["rekommendation"] = post["rekommendation_1h"]
+        post["ev_standard"] = post["ev_standard_1h"]
+        post["nivaer"] = system_per_niva
+    elif tidpunkt_etikett == "30min_fore":
+        post["skapad_30min"] = nu_sv.strftime("%Y-%m-%d %H:%M")
+        post["rekommendation_30min"] = "GRÖNT LJUS" if ska_spelas else "VILA"
+        post["ev_standard_30min"] = round(float(snitt_ev_std), 3)
+        post["nivaer_30min"] = system_per_niva
+        post["skapad"] = post["skapad_30min"]
+        post["rekommendation"] = post["rekommendation_30min"]
+        post["ev_standard"] = post["ev_standard_30min"]
         post["nivaer"] = system_per_niva
     else:
         post["skapad"] = nu_sv.strftime("%Y-%m-%d %H:%M")
@@ -1152,6 +1155,7 @@ def skapa_och_spara_torrspel_for_omgang(spel_namn, omgang_nu, streck_nu, spelsto
         post["ev_standard"] = round(float(snitt_ev_std), 3)
         post["nivaer"] = system_per_niva
         post["klar_5min"] = True
+
 
     with BEVAKNING_LAS:
         data = {}
@@ -2740,13 +2744,35 @@ def visa_torrspel_flik(ant_andelar):
     st.table([{"Match": m["Match"], "Lag": m["Lag"], "Ställning": m["Ställning"], "Tecken": aktuella_tecken[i] or "⏳ Kvar", "Status": m["Status"]} for i, m in enumerate(matcher_info)])
 
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
-col_top1, col_top2 = st.columns([2, 1])
+col_top1, col_top_swish, col_top2 = st.columns([1.8, 1.1, 1.1])
 with col_top1:
     st.link_button(
         f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans (Köp andel / Stående andel)",
         LAG_LANK,
         type="primary"
     )
+with col_top_swish:
+    import base64
+    swish_img_html = ""
+    if os.path.exists("swish_qr.png"):
+        with open("swish_qr.png", "rb") as f_sw:
+            b64_sw = base64.b64encode(f_sw.read()).decode("utf-8")
+        swish_img_html = f'<img src="data:image/png;base64,{b64_sw}" alt="Swish QR" style="width:74px; height:auto; border-radius:8px; background:white; padding:2px;" />'
+
+    st.markdown(
+        f"""
+        <div style="display:flex; align-items:center; gap:10px; background:linear-gradient(135deg,#2bb673,#6cc24a); padding:8px 12px; border-radius:10px; color:white;">
+            {swish_img_html}
+            <div style="line-height:1.25;">
+                <div style="font-weight:700; font-size:13px;">💚 Swisha andel (10% Stryktipset)</div>
+                <div style="font-size:12px; background:rgba(0,0,0,0.25); padding:2px 6px; border-radius:4px; margin-top:3px; font-family:monospace;">070-446 24 37</div>
+                <a href="swish://payment?data=%7B%22version%22%3A1%2C%22payee%22%3A%7B%22value%22%3A%220704462437%22%7D%2C%22message%22%3A%7B%22value%22%3A%2210%25%20Stryktipset%22%2C%22editable%22%3Atrue%7D%7D" style="display:inline-block; margin-top:5px; padding:3px 8px; background:white; color:#155724; font-weight:700; font-size:11px; border-radius:5px; text-decoration:none;">📱 Öppna Swish i mobilen</a>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
 
@@ -3564,6 +3590,71 @@ with flik_admin:
             "- **2 timmar till 30 min före spelstopp:** Var 15:e minut\n"
             "- **30 min till 0 min före spelstopp:** Var 5:e minut + **Huvudtorrspel vid 5 min före (100–5 000 kr)**"
         )
+
+        if st.button("🚀 SKAPA ALLA SPEL & .TXT-FILER NU (Stryktipset, Europatipset & Topptipset)", type="primary", key="btn_skapa_alla_spel_nu"):
+            with st.spinner("Genererar samtliga skarpa .txt-filer (1 kr, 10 kr dunderkupong + 100–5 000 kr) för alla 3 spelen..."):
+                kor_en_bevakningskontroll()
+                skapade_per_spel = {}
+                tecken_map_nu = np.array(["1", "X", "2"])
+                for sp_akt in ("Stryktipset", "Europatipset", "Topptipset"):
+                    omg_a, m_a, str_a, _, _, stopp_a = hamta_kupong_och_resultat(sp_akt, None, returnera_spelstopp=True)
+                    if m_a and str(omg_a).isdigit():
+                        sp_filer_lista = []
+                        d_a_ren = stopp_a.strftime("%Y-%m-%d") if stopp_a else date.today().isoformat()
+
+                        # 1. Testrad 1 kr (Högst sannolikhet)
+                        res_1kr = spara_test_1kr_pa_disk(sp_akt, omg_a, str_a, stopp_a)
+                        if res_1kr:
+                            sp_filer_lista.append((res_1kr[0], res_1kr[1], res_1kr[2], "🧪 1 kr testrad"))
+
+                        # 2. Dunderkupong 10 kr (Högst utdelningspotential & EV)
+                        antal_m_a = SPEL_KONFIG[sp_akt]["matcher"]
+                        utd_f_a = 0.65 if antal_m_a == 13 else 0.725
+                        kand_a, _ = kor_super_reducering_app(sp_akt, str_a, 5000)
+                        _, _, varde_kvot_a, *_ = ladda_modell_och_grundmatris(sp_akt)
+                        rad_str_a = str_a[np.arange(antal_m_a), kand_a]
+                        sann_a = np.prod(rad_str_a / 100.0, axis=1)
+                        est_utd_a = (1.0 / np.maximum(sann_a, 1e-9)) * utd_f_a
+                        p_int_a = np.clip(np.rint(rad_str_a).astype(int), 0, 100)
+                        ev_a = np.exp(np.sum(np.log(np.maximum(varde_kvot_a[kand_a, p_int_a], 0.2)), axis=1))
+                        topp_10_idx = np.argsort(-(ev_a * np.log1p(est_utd_a)))[:10]
+                        rader_10_a = [list(r) for r in tecken_map_nu[kand_a[topp_10_idx]]]
+                        du_filer_a = bygg_svenska_spel_txt_filer(sp_akt, omg_a, d_a_ren, rader_10_a, mult=1, tid_tagg="dunder_10kr")
+                        for fn_du, inh_du, ant_du in du_filer_a:
+                            os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
+                            with open(os.path.join(KLARA_TXT_MAPP, fn_du), "w", encoding="utf-8") as f_du:
+                                f_du.write(inh_du)
+                            sp_filer_lista.append((fn_du, inh_du, ant_du, "💎 10 kr dunderkupong"))
+
+                        # 3. Samtliga belopp 100–5 000 kr
+                        paket_filer = spara_klara_txt_paket_pa_disk(sp_akt, omg_a, str_a, stopp_a, "klar_nu")
+                        for fn_pk, inh_pk, ant_pk, bel_pk in paket_filer:
+                            sp_filer_lista.append((fn_pk, inh_pk, ant_pk, f"💰 {bel_pk} kr"))
+
+                        # 4. Spara snapshots för tidsjämförelse
+                        for t_et in ("2h_fore", "1h_fore", "30min_fore", "15min_fore"):
+                            skapa_och_spara_torrspel_for_omgang(sp_akt, omg_a, str_a, stopp_a, tvinga=False, tidpunkt_etikett=t_et)
+
+                        skapade_per_spel[f"{sp_akt} #{omg_a}"] = sp_filer_lista
+                st.session_state["aktiverad_txt_per_spel"] = skapade_per_spel
+            tot_antal_txt = sum(len(v) for v in skapade_per_spel.values())
+            st.success(f"✅ Klart! Automatiken är aktiverad och **{tot_antal_txt} st skarpa .txt-filer** (redo att lämna in hos Svenska Spel) har skapats för samtliga spel!")
+
+        if st.session_state.get("aktiverad_txt_per_spel"):
+            for sp_rubrik, f_lista in st.session_state["aktiverad_txt_per_spel"].items():
+                if not f_lista:
+                    continue
+                with st.expander(f"📄 Klara .txt-filer för {sp_rubrik} ({len(f_lista)} st – redo att lämna in)", expanded=True):
+                    cols_txt = st.columns(3)
+                    for idx_f, (fn_txt, inh_txt, ant_txt, etikett_txt) in enumerate(f_lista):
+                        with cols_txt[idx_f % 3]:
+                            st.download_button(
+                                f"📥 {etikett_txt} ({ant_txt} rader)",
+                                data=inh_txt,
+                                file_name=fn_txt,
+                                mime="text/plain",
+                                key=f"dl_klar_txt_{fn_txt}"
+                            )
 
         col_btn1, col_btn2 = st.columns(2)
         with col_btn1:
