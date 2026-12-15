@@ -326,56 +326,6 @@ def hamta_historisk_roi_och_traff(spel_namn, belopp_kr, manad_nr=None):
         "niva_referens": match_niv,
         "manad_stat": manad_info,
     }
-
-    bel_int = int(belopp_kr)
-    if bel_int in (1, 10):
-        h_dt = berakna_historik_for_dunder_och_test(spel_namn)
-        if not h_dt:
-            return None
-        if bel_int == 1:
-            return {
-                "omg": h_dt["omg"],
-                "full_pott": h_dt["test_full"],
-                "utd_omg": h_dt["test_utd_ant"],
-                "utd_pct": (h_dt["test_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
-                "roi": h_dt["test_roi"],
-                "niva_referens": 1,
-            }
-        return {
-            "omg": h_dt["omg"],
-            "full_pott": h_dt["dunder_full"],
-            "utd_omg": h_dt["dunder_utd_ant"],
-            "utd_pct": (h_dt["dunder_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
-            "roi": h_dt["dunder_roi"],
-            "niva_referens": 10,
-        }
-
-    c_data = ladda_cache().get(spel_namn, {})
-    poster = c_data.get("poster", [])
-    nivaer = sorted(int(x) for x in c_data.get("nivaer", []))
-    if not poster or not nivaer:
-        return None
-
-    match_niv = bel_int if bel_int in nivaer else min(nivaer, key=lambda n: abs(n - bel_int))
-    tot_omg = len(poster)
-    utd_omg = 0
-    vinst_kr = 0.0
-    for p in poster:
-        v = float(p.get("vinster", {}).get(str(match_niv), 0.0))
-        if v > 0:
-            utd_omg += 1
-            vinst_kr += v
-
-    roi_pct = (vinst_kr / (tot_omg * match_niv)) * 100.0 if tot_omg > 0 else 0.0
-    return {
-        "omg": tot_omg,
-        "full_pott": None,
-        "utd_omg": utd_omg,
-        "utd_pct": (utd_omg / tot_omg) * 100.0 if tot_omg > 0 else 0.0,
-        "roi": roi_pct,
-        "niva_referens": match_niv,
-    }
-
 SPEL_KONFIG = {
     "Stryktipset": {
         "api": "https://api.spela." + "svenskaspel.se/draw/1/stryktipset/draws",
@@ -1161,7 +1111,50 @@ def _extraktera_utfall_rekursivt(obj, djup=0):
                 if tk_res:
                     return st_res, tk_res
     return None, None
+API_ARKIV_FIL = "api_arkiv_cache.json"
+
+def _las_api_arkiv():
+    if os.path.exists(API_ARKIV_FIL):
+        try:
+            with open(API_ARKIV_FIL, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+def _spara_till_api_arkiv(spel_namn, omgang_nr, m_info, streck_m, akt_t, utd, stopp_dt):
+    if not m_info or not str(omgang_nr).isdigit():
+        return
+    if any(t not in ("1", "X", "2") for t in akt_t):
+        return  # Spara bara färdigspelade omgångar permanent
+    with BEVAKNING_LAS:
+        arkiv = _las_api_arkiv()
+        arkiv[f"{spel_namn}_{omgang_nr}"] = {
+            "omgang": int(omgang_nr),
+            "matcher": m_info,
+            "streck": streck_m.tolist(),
+            "tecken": akt_t,
+            "utdelning": {str(k): float(v) for k, v in utd.items()},
+            "spelstopp": stopp_dt.isoformat() if stopp_dt else None,
+        }
+        with open(API_ARKIV_FIL, "w", encoding="utf-8") as f:
+            json.dump(arkiv, f, ensure_ascii=False)
+
 def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=False, reserv_omgang=None):
+    # 1. Kolla först lokal Excel-historik & permanent arkiv-cache om ett specifikt omgångsnummer efterfrågas
+    if omgang_nr is not None and str(omgang_nr).isdigit():
+        lokal_traff = _hamta_lokal_excel_detalj(spel_namn, "", str(omgang_nr))
+        if lokal_traff is not None:
+            o_l, m_l, s_l, a_l, u_l = lokal_traff
+            return (o_l, m_l, s_l, a_l, u_l, None) if returnera_spelstopp else (o_l, m_l, s_l, a_l, u_l)
+
+        arkiv_post = _las_api_arkiv().get(f"{spel_namn}_{omgang_nr}")
+        if arkiv_post:
+            utd_a = {int(k): float(v) for k, v in arkiv_post.get("utdelning", {}).items()}
+            st_a = tolka_spelstopp(arkiv_post.get("spelstopp"))
+            s_arr = np.array(arkiv_post["streck"], dtype=np.float64)
+            res_tuple = (arkiv_post["omgang"], arkiv_post["matcher"], s_arr, arkiv_post["tecken"], utd_a)
+            return (*res_tuple, st_a) if returnera_spelstopp else res_tuple
     cfg = SPEL_KONFIG[spel_namn]
     antal_m = cfg["matcher"]
     api_bas = cfg["api"]
@@ -1280,9 +1273,13 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
             "1 (%)": p1, "X (%)": px, "2 (%)": p2
         })
 
+    if matcher_info and aktuella_tecken and all(t in ("1", "X", "2") for t in aktuella_tecken):
+        _spara_till_api_arkiv(spel_namn, omgang, matcher_info, streck_matris, aktuella_tecken, utdelning, spelstopp_dt)
+
     if returnera_spelstopp:
         return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning, spelstopp_dt
     return omgang, matcher_info, streck_matris, aktuella_tecken, utdelning
+
 def berakna_schema_intervall_min(kvar_min):
     if kvar_min is None:
         return 60, "Väntar på kupong (60 min)"
@@ -2585,41 +2582,7 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
             if nr_t not in sedda_nr and "2020-01-01" <= d_t <= idag_str:
                 sedda_nr.add(nr_t)
                 alla_med_datum.append((d_t, nr_t, f"Omgång #{nr_t} ({d_t})"))
-
-        # 2. Kolla aktuella kuponger + stega bakåt från lägsta öppna omgång (så dagens avslutade omgång #4484/#4485 alltid kommer med!)
-    try:
-        r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
-        if r_nu.status_code == 200:
-            oppna_nr = []
-            for d_obj in r_nu.json().get("draws", []):
-                nr = d_obj.get("drawNumber")
-                st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
-                d_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
-                if str(nr).isdigit() and d_txt >= "2025-01-01":
-                    if spel_namn == "Topptipset" and int(nr) < 3000:
-                        continue
-                    oppna_nr.append(int(nr))
-                    if int(nr) not in sedda_nr:
-                        sedda_nr.add(int(nr))
-                        alla_med_datum.append((d_txt, int(nr), f"Omgång #{nr} ({d_txt})"))
-            if oppna_nr:
-                ankare_nr = min(oppna_nr)
-                for kand_nr in range(ankare_nr - 1, max(1, ankare_nr - 8), -1):
-                    if kand_nr in sedda_nr:
-                        continue
-                    r_k = requests.get(f"{detalj_bas}/{kand_nr}", headers=HEADERS, timeout=4)
-                    if r_k.status_code == 200:
-                        d_k = r_k.json().get("draw", {})
-                        st_k = tolka_spelstopp(d_k.get("closeTime") or d_k.get("regCloseTime"))
-                        d_k_txt = st_k.strftime("%Y-%m-%d") if st_k else ""
-                        if d_k.get("drawEvents") and "2025-01-01" <= d_k_txt <= idag_str:
-                            sedda_nr.add(kand_nr)
-                            alla_med_datum.append((d_k_txt, kand_nr, f"Omgång #{kand_nr} ({d_k_txt})"))
-    except Exception:
-        pass
-
-
-    # 3. Fyll på med de senaste från app_historik_cache.json
+    # 2. Läs direkt från app_historik_cache.json (0 nätanrop!)
     cache_obj = ladda_cache()
     for post in cache_obj.get(spel_namn, {}).get("poster", []):
         nr = post.get("omg")
@@ -2630,11 +2593,25 @@ def hamta_senaste_avslutade_omgangar(spel_namn, antal=15):
             if len(alla_med_datum) >= antal * 2:
                 break
 
+    # 3. Gör bara API-anrop om lokala filer saknar senaste veckans omgångar
+    if len(alla_med_datum) < 5:
+        try:
+            r_nu = requests.get(cfg["api"], headers=HEADERS, timeout=6)
+            if r_nu.status_code == 200:
+                for d_obj in r_nu.json().get("draws", []):
+                    nr = d_obj.get("drawNumber")
+                    st_dt = tolka_spelstopp(d_obj.get("closeTime") or d_obj.get("regCloseTime"))
+                    d_txt = st_dt.strftime("%Y-%m-%d") if st_dt else ""
+                    if str(nr).isdigit() and d_txt >= "2025-01-01" and int(nr) not in sedda_nr:
+                        if spel_namn == "Topptipset" and int(nr) < 3000:
+                            continue
+                        sedda_nr.add(int(nr))
+                        alla_med_datum.append((d_txt, int(nr), f"Omgång #{nr} ({d_txt})"))
+        except Exception:
+            pass
+
     alla_med_datum.sort(key=lambda x: (x[0], x[1]), reverse=True)
     return [(nr_i, lbl_i) for _, nr_i, lbl_i in alla_med_datum[:antal]]
-
-
-
 
 def visa_provspela_senaste_flik(ant_andelar):
     st.subheader("🔮 Provspela senaste kupongen – Facit & Resultat med vår reducering")
@@ -3518,9 +3495,9 @@ with flik_admin:
         if "hist_upd_msg" in st.session_state:
             st.success(st.session_state["hist_upd_msg"])
 
-        col_h1, col_h2 = st.columns(2)
+        col_h1, col_h2, col_h3 = st.columns(3)
         with col_h1:
-            if st.button("🔄 Uppdatera historikdatabasen till idag (2026-12-14)", type="primary", key="btn_upd_hist_nu"):
+            if st.button("🔄 Uppdatera historikdatabasen till idag", type="primary", key="btn_upd_hist_nu"):
                 p_bar = st.progress(0.0, text="Hämtar nya avslutade omgångar från Svenska Spel...")
                 tot_ny, per_sp = uppdatera_historik_cache_till_idag(max_nya_per_spel=25, progress_bar=p_bar)
                 p_bar.empty()
@@ -3539,18 +3516,35 @@ with flik_admin:
                 with open(CACHE_FIL, "r", encoding="utf-8") as f_cache_dl:
                     cache_json_str = f_cache_dl.read()
                 st.download_button(
-                    f"💾 Ladda ner uppdaterad app_historik_cache.json för GitHub ({sen_c_tid})",
+                    f"💾 Spara app_historik_cache.json ({sen_c_tid})",
                     data=cache_json_str,
                     file_name="app_historik_cache.json",
                     mime="application/json",
                     key="dl_cache_json"
                 )
 
+        with col_h3:
+            if os.path.exists(API_ARKIV_FIL):
+                st_a = os.stat(API_ARKIV_FIL)
+                sen_a_tid = datetime.fromtimestamp(st_a.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
+                with open(API_ARKIV_FIL, "r", encoding="utf-8") as f_arkiv_dl:
+                    arkiv_json_str = f_arkiv_dl.read()
+                st.download_button(
+                    f"📦 Spara api_arkiv_cache.json ({sen_a_tid})",
+                    data=arkiv_json_str,
+                    file_name="api_arkiv_cache.json",
+                    mime="application/json",
+                    key="dl_arkiv_json"
+                )
+            else:
+                st.caption("📦 `api_arkiv_cache.json` skapas automatiskt när en avslutad omgång hämtas.")
+
+
         with st.expander("🩺 Diagnostik: Filer på servern, Cache-status & Svenska Spels API", expanded=False):
             if st.button("🔍 Kör API- & cache-diagnostik nu", key="btn_api_diag"):
                 st.markdown("**1. Filer på servern just nu:**")
                 fil_rader = []
-                for fn in (CACHE_FIL, BEVAKNING_FIL, TORRSPEL_FIL, "villkor.xlsx", "europatipset_historik.xlsx", "topptipset_historik.xlsx"):
+                for fn in (CACHE_FIL, API_ARKIV_FIL, BEVAKNING_FIL, TORRSPEL_FIL, "villkor.xlsx", "europatipset_historik.xlsx", "topptipset_historik.xlsx"):
                     if os.path.exists(fn):
                         st_info = os.stat(fn)
                         andra_dt = datetime.fromtimestamp(st_info.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
