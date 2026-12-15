@@ -255,7 +255,78 @@ def berakna_historik_for_dunder_och_test(spel_namn):
     }
 
 @st.cache_data(ttl=300, show_spinner=False)
-def hamta_historisk_roi_och_traff(spel_namn, belopp_kr):
+def hamta_historisk_roi_och_traff(spel_namn, belopp_kr, manad_nr=None):
+    bel_int = int(belopp_kr)
+    if bel_int in (1, 10):
+        h_dt = berakna_historik_for_dunder_och_test(spel_namn)
+        if not h_dt:
+            return None
+        if bel_int == 1:
+            return {
+                "omg": h_dt["omg"],
+                "full_pott": h_dt["test_full"],
+                "utd_omg": h_dt["test_utd_ant"],
+                "utd_pct": (h_dt["test_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
+                "roi": h_dt["test_roi"],
+                "niva_referens": 1,
+                "manad_stat": None,
+            }
+        return {
+            "omg": h_dt["omg"],
+            "full_pott": h_dt["dunder_full"],
+            "utd_omg": h_dt["dunder_utd_ant"],
+            "utd_pct": (h_dt["dunder_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
+            "roi": h_dt["dunder_roi"],
+            "niva_referens": 10,
+            "manad_stat": None,
+        }
+
+    c_data = ladda_cache().get(spel_namn, {})
+    poster = c_data.get("poster", [])
+    nivaer = sorted(int(x) for x in c_data.get("nivaer", []))
+    if not poster or not nivaer:
+        return None
+
+    match_niv = bel_int if bel_int in nivaer else min(nivaer, key=lambda n: abs(n - bel_int))
+    tot_omg = len(poster)
+    utd_omg = 0
+    vinst_kr = 0.0
+
+    m_omg = 0
+    m_utd = 0
+    m_vinst = 0.0
+
+    for p in poster:
+        v = float(p.get("vinster", {}).get(str(match_niv), 0.0))
+        if v > 0:
+            utd_omg += 1
+            vinst_kr += v
+        if manad_nr is not None and int(p.get("manad", 0)) == int(manad_nr):
+            m_omg += 1
+            if v > 0:
+                m_utd += 1
+                m_vinst += v
+
+    roi_pct = (vinst_kr / (tot_omg * match_niv)) * 100.0 if tot_omg > 0 else 0.0
+    manad_info = None
+    if manad_nr is not None and m_omg > 0:
+        manad_info = {
+            "omg": m_omg,
+            "utd_omg": m_utd,
+            "utd_pct": (m_utd / m_omg) * 100.0,
+            "roi": (m_vinst / (m_omg * match_niv)) * 100.0,
+        }
+
+    return {
+        "omg": tot_omg,
+        "full_pott": None,
+        "utd_omg": utd_omg,
+        "utd_pct": (utd_omg / tot_omg) * 100.0 if tot_omg > 0 else 0.0,
+        "roi": roi_pct,
+        "niva_referens": match_niv,
+        "manad_stat": manad_info,
+    }
+
     bel_int = int(belopp_kr)
     if bel_int in (1, 10):
         h_dt = berakna_historik_for_dunder_och_test(spel_namn)
@@ -3008,6 +3079,13 @@ with col_top_swish:
         st.code("0704462437", language=None)
 
     with st.expander("💡 Optimal insats just nu utifrån aktuell spelfördelning (Alla 3 spel)", expanded=True):
+        manad_namn_kort = {
+            1: "Januari", 2: "Februari", 3: "Mars", 4: "April", 5: "Maj", 6: "Juni",
+            7: "Juli", 8: "Augusti", 9: "September", 10: "Oktober", 11: "November", 12: "December"
+        }
+        akt_manad_nr = datetime.now(SV_TZ).month
+        akt_manad_txt = manad_namn_kort[akt_manad_nr]
+
         opt_cols = st.columns(3)
         for idx_opt, rad_opt in enumerate(_hamta_optimal_insats_panel_cache()):
             sp_opt, omg_o, ar_oppen, opt_u, opt_m, opt_ev, opt_roi, opt_badge, opt_mot = rad_opt
@@ -3023,16 +3101,30 @@ with col_top_swish:
                         )
                     st.caption(opt_mot)
                     ref_bel = opt_u if opt_u > 0 else SPEL_KONFIG[sp_opt]["default_budget"]
-                    h_stat = hamta_historisk_roi_och_traff(sp_opt, ref_bel)
+                    h_stat = hamta_historisk_roi_och_traff(sp_opt, ref_bel, manad_nr=akt_manad_nr)
                     if h_stat:
+                        m_st = h_stat.get("manad_stat")
+                        m_del = (
+                            f"\n\n🗓️ **{akt_manad_txt} ({m_st['omg']} omg):** "
+                            f"Träff i **{m_st['utd_omg']} omg ({m_st['utd_pct']:.1f} %)** | "
+                            f"ROI: **{m_st['roi']:.1f} %**"
+                        ) if m_st else ""
                         st.caption(
-                            f"📊 **Historik ({h_stat['omg']} omg vid {h_stat['niva_referens']:,} kr):** "
+                            f"📊 **Alla omgångar ({h_stat['omg']} omg vid {h_stat['niva_referens']:,} kr):** "
                             f"Träff i **{h_stat['utd_omg']} omg ({h_stat['utd_pct']:.1f} %)** | "
-                            f"Historisk ROI: **{h_stat['roi']:.1f} %**".replace(",", " ")
+                            f"ROI: **{h_stat['roi']:.1f} %**{m_del}".replace(",", " ")
                         )
                 else:
                     st.info(f"**{sp_opt} – Ingen öppen kupong**\n\nVäntar på nästa omgång.")
                     st.caption("Beräkningen tänds automatiskt så fort Svenska Spel släpper kupongen.")
+
+        st.caption(
+            f"ℹ️ **Så läser du siffrorna:** **EV** över `1.00x` betyder att våra valda rader har bättre spelvärde än vad Svenska Folket streckat. "
+            f"**Est. ROI** är förväntad återbetalning på just den här kupongen. "
+            f"**Alla omgångar** visar hur exakt samma insatsnivå presterat blint över samtliga år (utan Grönt Ljus-filter), "
+            f"medan **{akt_manad_txt}** visar hur just den här säsongsmånaden har gått historiskt."
+        )
+
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
