@@ -135,7 +135,8 @@ def bygg_hogst_sannolikhet_1kr_rad(spel_namn, streck_nu):
     antal_m = cfg["matcher"]
     utd_f = 0.65 if antal_m == 13 else 0.725
     tecken_map = ["1", "X", "2"]
-    basta_idx = np.argmax(streck_nu[:antal_m], axis=1)
+    valda_1, _ = kor_super_reducering_app(spel_namn, streck_nu, 10)
+    basta_idx = valda_1[0] if len(valda_1) > 0 else np.argmax(streck_nu[:antal_m], axis=1)
     rad_str = [tecken_map[int(i)] for i in basta_idx]
     valda_streck = streck_nu[np.arange(antal_m), basta_idx]
     sann_rad = float(np.prod(valda_streck / 100.0))
@@ -208,8 +209,12 @@ def berakna_historik_for_dunder_och_test(spel_namn):
                     utd_map = {8: float(row[7] or 0)}
 
             streck_m = np.column_stack([s1, sx, s2]).astype(np.float64)
+            kand_du, snitt_ev_hist = kor_super_reducering_app(spel_namn, streck_m, 100)
+            if snitt_ev_hist < cfg["ev_grans"]:
+                continue
             facit_num = np.array([karta[t] for t in rad], dtype=np.uint8)
             antal_omg += 1
+
 
             fav_idx = np.argmax(streck_m[:antal_m], axis=1).astype(np.uint8)
             ratt_test = int(np.sum(fav_idx == facit_num))
@@ -220,13 +225,7 @@ def berakna_historik_for_dunder_och_test(spel_namn):
                 test_utd_traff += 1
                 test_vinst_kr += v_test
 
-            kand_du, _ = kor_super_reducering_app(spel_namn, streck_m, 500)
-            rad_str_du = streck_m[np.arange(antal_m), kand_du]
-            sann_du = np.prod(rad_str_du / 100.0, axis=1)
-            est_utd_du = (1.0 / np.maximum(sann_du, 1e-9)) * utd_f
-            p_int_du = np.clip(np.rint(rad_str_du).astype(int), 0, 100)
-            ev_du = np.exp(np.sum(np.log(np.maximum(varde_kvot[kand_du, p_int_du], 0.2)), axis=1))
-            valda_10 = kand_du[np.argsort(-(ev_du * np.log1p(est_utd_du)))[:10]]
+            valda_10 = kand_du[:10]
 
             traff_10 = np.sum(valda_10 == facit_num, axis=1)
             if int(np.max(traff_10)) == antal_m:
@@ -3145,7 +3144,7 @@ def _hamta_dunder_och_test_cache():
             p_int_du = np.clip(np.rint(rad_str_du).astype(int), 0, 100)
             ev_du = np.exp(np.sum(np.log(np.maximum(varde_kvot_du[kand_du, p_int_du], 0.2)), axis=1))
 
-            topp_idx_du = np.argsort(-(ev_du * np.log1p(est_utd_du)))[:10]
+            topp_idx_du = np.arange(min(10, len(kand_du)))
             rader_10_str = [list(r) for r in np.array(["1", "X", "2"])[kand_du[topp_idx_du]]]
             d_du_ren = stopp_du.strftime("%Y-%m-%d") if stopp_du else date.today().isoformat()
             du_filer = bygg_svenska_spel_txt_filer(sp_dunder, omg_du, d_du_ren, rader_10_str, mult=1, tid_tagg="dunder_10kr")
@@ -3844,18 +3843,10 @@ with flik_admin:
                         if res_1kr:
                             sp_filer_lista.append((res_1kr[0], res_1kr[1], res_1kr[2], "🧪 1 kr testrad"))
 
-                        # 2. Dunderkupong 10 kr (Högst utdelningspotential & EV)
-                        antal_m_a = SPEL_KONFIG[sp_akt]["matcher"]
-                        utd_f_a = 0.65 if antal_m_a == 13 else 0.725
-                        kand_a, _ = kor_super_reducering_app(sp_akt, str_a, 5000)
-                        _, _, varde_kvot_a, *_ = ladda_modell_och_grundmatris(sp_akt)
-                        rad_str_a = str_a[np.arange(antal_m_a), kand_a]
-                        sann_a = np.prod(rad_str_a / 100.0, axis=1)
-                        est_utd_a = (1.0 / np.maximum(sann_a, 1e-9)) * utd_f_a
-                        p_int_a = np.clip(np.rint(rad_str_a).astype(int), 0, 100)
-                        ev_a = np.exp(np.sum(np.log(np.maximum(varde_kvot_a[kand_a, p_int_a], 0.2)), axis=1))
-                        topp_10_idx = np.argsort(-(ev_a * np.log1p(est_utd_a)))[:10]
-                        rader_10_a = [list(r) for r in tecken_map_nu[kand_a[topp_10_idx]]]
+                        # 2. Dunderkupong 10 kr (Modellens topp 10 EV-rader)
+                        kand_a, _ = kor_super_reducering_app(sp_akt, str_a, 10)
+                        rader_10_a = [list(r) for r in tecken_map_nu[kand_a[:10]]]
+
                         du_filer_a = bygg_svenska_spel_txt_filer(sp_akt, omg_a, d_a_ren, rader_10_a, mult=1, tid_tagg="dunder_10kr")
                         for fn_du, inh_du, ant_du in du_filer_a:
                             os.makedirs(KLARA_TXT_MAPP, exist_ok=True)
