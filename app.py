@@ -159,19 +159,27 @@ def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
 
 BEVAKNING_LAS = threading.Lock()
 
+DUNDER_TEST_CACHE_FIL = "dunder_test_historik.json"
+
 @st.cache_data(show_spinner=False)
 def berakna_historik_for_dunder_och_test(spel_namn):
+    if os.path.exists(DUNDER_TEST_CACHE_FIL):
+        try:
+            with open(DUNDER_TEST_CACHE_FIL, "r", encoding="utf-8") as f:
+                sparad = json.load(f)
+            if spel_namn in sparad:
+                return sparad[spel_namn]
+        except Exception:
+            pass
 
     cfg = SPEL_KONFIG[spel_namn]
     excel_fil = cfg["fil"]
     antal_m = cfg["matcher"]
-    utd_f = 0.65 if antal_m == 13 else 0.725
     karta = {"1": 0, "X": 1, "2": 2}
 
     if not os.path.exists(excel_fil):
         return None
 
-    _, _, varde_kvot, *_ = ladda_modell_och_grundmatris(spel_namn)
     antal_omg = 0
     test_full_traff = 0
     test_utd_traff = 0
@@ -215,7 +223,6 @@ def berakna_historik_for_dunder_och_test(spel_namn):
             facit_num = np.array([karta[t] for t in rad], dtype=np.uint8)
             antal_omg += 1
 
-
             fav_idx = np.argmax(streck_m[:antal_m], axis=1).astype(np.uint8)
             ratt_test = int(np.sum(fav_idx == facit_num))
             if ratt_test == antal_m:
@@ -226,7 +233,6 @@ def berakna_historik_for_dunder_och_test(spel_namn):
                 test_vinst_kr += v_test
 
             valda_10 = kand_du[:10]
-
             traff_10 = np.sum(valda_10 == facit_num, axis=1)
             if int(np.max(traff_10)) == antal_m:
                 dunder_full_traff += 1
@@ -244,7 +250,7 @@ def berakna_historik_for_dunder_och_test(spel_namn):
     if antal_omg == 0:
         return None
 
-    return {
+    res = {
         "omg": antal_omg,
         "test_full": test_full_traff,
         "test_utd_ant": test_utd_traff,
@@ -253,6 +259,19 @@ def berakna_historik_for_dunder_och_test(spel_namn):
         "dunder_utd_ant": dunder_utd_traff,
         "dunder_roi": (dunder_vinst_kr / (antal_omg * 10.0)) * 100.0,
     }
+    try:
+        with BEVAKNING_LAS:
+            bef = {}
+            if os.path.exists(DUNDER_TEST_CACHE_FIL):
+                with open(DUNDER_TEST_CACHE_FIL, "r", encoding="utf-8") as f:
+                    bef = json.load(f)
+            bef[spel_namn] = res
+            with open(DUNDER_TEST_CACHE_FIL, "w", encoding="utf-8") as f:
+                json.dump(bef, f, ensure_ascii=False)
+    except Exception:
+        pass
+    return res
+
 
 @st.cache_data(ttl=300, show_spinner=False)
 def hamta_historisk_roi_och_traff(spel_namn, belopp_kr, manad_nr=None):
@@ -3538,13 +3557,25 @@ with flik_admin:
                 )
             else:
                 st.caption("📦 `api_arkiv_cache.json` skapas automatiskt när en avslutad omgång hämtas.")
+            if os.path.exists(DUNDER_TEST_CACHE_FIL):
+                st_dt = os.stat(DUNDER_TEST_CACHE_FIL)
+                sen_dt_tid = datetime.fromtimestamp(st_dt.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
+                with open(DUNDER_TEST_CACHE_FIL, "r", encoding="utf-8") as f_dt_dl:
+                    dt_json_str = f_dt_dl.read()
+                st.download_button(
+                    f"💎 Spara dunder_test_historik.json ({sen_dt_tid})",
+                    data=dt_json_str,
+                    file_name="dunder_test_historik.json",
+                    mime="application/json",
+                    key="dl_dunder_test_json"
+                )
 
 
         with st.expander("🩺 Diagnostik: Filer på servern, Cache-status & Svenska Spels API", expanded=False):
             if st.button("🔍 Kör API- & cache-diagnostik nu", key="btn_api_diag"):
                 st.markdown("**1. Filer på servern just nu:**")
                 fil_rader = []
-                for fn in (CACHE_FIL, API_ARKIV_FIL, BEVAKNING_FIL, TORRSPEL_FIL, "villkor.xlsx", "europatipset_historik.xlsx", "topptipset_historik.xlsx"):
+                for fn in (CACHE_FIL, API_ARKIV_FIL, DUNDER_TEST_CACHE_FIL, BEVAKNING_FIL, TORRSPEL_FIL, "villkor.xlsx", "europatipset_historik.xlsx", "topptipset_historik.xlsx"):
                     if os.path.exists(fn):
                         st_info = os.stat(fn)
                         andra_dt = datetime.fromtimestamp(st_info.st_mtime, SV_TZ).strftime("%Y-%m-%d %H:%M")
