@@ -158,6 +158,39 @@ def spara_test_1kr_pa_disk(spel_namn, omgang_nr, streck_nu, spelstopp_dt):
     return txt_delar[0] if txt_delar else None
 
 BEVAKNING_LAS = threading.Lock()
+import base64
+
+def auto_spara_fil_till_github(filnamn):
+    try:
+        token = st.secrets.get("GITHUB_TOKEN", "")
+        repo = st.secrets.get("GITHUB_REPO", "")
+    except Exception:
+        return False
+    if not token or not repo or not os.path.exists(filnamn):
+        return False
+    try:
+        url = "https://api.github." + f"com/repos/{repo}/contents/{filnamn}"
+        headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+        r_get = requests.get(url, headers=headers, timeout=8)
+        sha = r_get.json().get("sha") if r_get.status_code == 200 else None
+
+        with open(filnamn, "rb") as f:
+            b64_data = base64.b64encode(f.read()).decode("utf-8")
+
+        if sha and r_get.json().get("content", "").replace("\n", "") == b64_data:
+            return True  # Filen är redan identisk på GitHub, hoppa över onödig commit
+
+        payload = {
+            "message": f"Auto-uppdatering av {filnamn}",
+            "content": b64_data,
+        }
+        if sha:
+            payload["sha"] = sha
+
+        r_put = requests.put(url, headers=headers, json=payload, timeout=10)
+        return r_put.status_code in (200, 201)
+    except Exception:
+        return False
 
 DUNDER_TEST_CACHE_FIL = "dunder_test_historik.json"
 
@@ -1621,6 +1654,8 @@ def bakgrunds_bevakningsloop():
                 senaste_full_synk_dag = idag_nu
             except Exception:
                 pass
+        for f_auto in (CACHE_FIL, API_ARKIV_FIL, DUNDER_TEST_CACHE_FIL, BEVAKNING_FIL, TORRSPEL_FIL):
+            auto_spara_fil_till_github(f_auto)
         time.sleep(60)
 
 @st.cache_resource
