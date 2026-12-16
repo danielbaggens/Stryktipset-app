@@ -53,17 +53,36 @@ st.markdown(
     }
 
 
-    @media (max-width: 768px) {
+        @media (max-width: 768px) {
         .block-container {
-            padding-left: 0.7rem !important;
-            padding-right: 0.7rem !important;
-            padding-top: 1.2rem !important;
+            padding-left: 0.55rem !important;
+            padding-right: 0.55rem !important;
+            padding-top: 0.9rem !important;
         }
-        h1 { font-size: 1.45rem !important; }
-        h2 { font-size: 1.25rem !important; }
-        h3 { font-size: 1.1rem !important; }
-        table { font-size: 11px !important; }
+        h1 { font-size: 1.35rem !important; line-height: 1.25 !important; }
+        h2 { font-size: 1.15rem !important; }
+        h3 { font-size: 1.02rem !important; }
+        [data-testid="stTable"] {
+            overflow-x: auto !important;
+            display: block !important;
+            width: 100% !important;
+        }
+        table {
+            font-size: 11px !important;
+            white-space: nowrap !important;
+        }
+        th, td {
+            padding: 4px 6px !important;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1.15rem !important;
+        }
+        .stButton > button, .stDownloadButton > button, .stLinkButton > a {
+            min-height: 2.5rem !important;
+            font-size: 13.5px !important;
+        }
     }
+
     </style>
     """,
     unsafe_allow_html=True
@@ -2322,20 +2341,26 @@ def visa_live_rattning_flik(spel_namn, ant_andelar):
             f"men du kan ändå följa live-ställningen, rätta i efterhand eller simulera vad vår reducering hade gett för olika insatser!"
         )
 
-    rattningslage = st.radio(
-        "Välj visningsläge:",
-        [
-            "📡 Live-rättning just nu (Realtid)",
-            "📋 Rätta i efterhand – Hela resultatet på en gång",
-            "🎯 Rätta / Simulera match för match (Steg-för-steg)"
-        ],
-        key=f"lage_{spel_namn}"
-    )
+    col_l1, col_l2 = st.columns([2.2, 1.0])
+    with col_l1:
+        rattningslage = st.selectbox(
+            "Visningsläge:",
+            [
+                "📡 Live-rättning just nu (Realtid)",
+                "📋 Rätta i efterhand – Hela resultatet på en gång",
+                "🎯 Rätta / Simulera match för match (Steg-för-steg)"
+            ],
+            key=f"lage_{spel_namn}"
+        )
+    with col_l2:
+        if rattningslage == "📡 Live-rättning just nu (Realtid)":
+            st.write("")
+            if st.button("🔄 Uppdatera nu", type="primary", key=f"upd_{spel_namn}"):
+                st.rerun()
 
     if rattningslage == "📡 Live-rättning just nu (Realtid)":
-        if st.button("🔄 Uppdatera ställning & rätta rader", type="primary", key=f"upd_{spel_namn}"):
-            st.rerun()
         omgang_vis, matcher_info, streck_m_live, aktuella_tecken, utdelning = hamta_kupong_och_resultat(spel_namn, None, reserv_omgang=sparad_omgang)
+
     else:
         col_omg, col_btn = st.columns([2, 1])
         with col_omg:
@@ -3416,7 +3441,7 @@ def _hamta_dunder_och_test_cache():
 
 _dunder_cache_lista, _test_cache_lista = _hamta_dunder_och_test_cache()
 
-with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla – Alla 3 spel)", expanded=True):
+with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla – Alla 3 spel)", expanded=False):
     st.subheader("💎 Dunderkupong 10 kr – Högst utdelningspotential & EV (10 rader per spel)")
     st.caption(
         "Väljer ut de **10 rader** per spel som kombinerar **högst utdelningspotential och bäst spelvärde (EV)** på kupongen. "
