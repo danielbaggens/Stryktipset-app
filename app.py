@@ -3328,22 +3328,34 @@ st.markdown(
     @media (max-width: 768px) {
         .stTabs [data-baseweb="tab-list"],
         div[data-baseweb="tab-list"] {
-            overflow-x: auto !important;
-            -webkit-overflow-scrolling: touch !important;
-            scrollbar-width: thin !important;
-            padding-bottom: 4px !important;
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 4px !important;
+            overflow: visible !important;
         }
         .stTabs [data-baseweb="tab-list"] button,
         div[data-baseweb="tab-list"] button {
-            padding: 6px 10px !important;
-            font-size: 13px !important;
-            flex-shrink: 0 !important;
+            width: 100% !important;
+            padding: 6px 4px !important;
+            font-size: 12.5px !important;
+            justify-content: center !important;
+            border: 1px solid rgba(128, 128, 128, 0.25) !important;
+            border-radius: 6px !important;
+        }
+        .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {
+            border-color: #ff4b4b !important;
+            background-color: rgba(255, 75, 75, 0.08) !important;
+        }
+        div[data-baseweb="tab-highlight"],
+        div[data-baseweb="tab-border"] {
+            display: none !important;
         }
     }
     </style>
     """,
     unsafe_allow_html=True
 )
+
 @st.cache_data(ttl=300, show_spinner=False)
 def _spara_uppstarts_snapshot_alla_spel():
     nu_sv = datetime.now(SV_TZ)
