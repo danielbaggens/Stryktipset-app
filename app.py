@@ -1260,13 +1260,8 @@ def _spara_till_api_arkiv(spel_namn, omgang_nr, m_info, streck_m, akt_t, utd, st
             json.dump(arkiv, f, ensure_ascii=False)
 
 def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=False, reserv_omgang=None):
-    # 1. Kolla först lokal Excel-historik & permanent arkiv-cache om ett specifikt omgångsnummer efterfrågas
+    # 1. Kolla först permanent arkiv-cache & lokal Excel-historik (0 nätanrop!)
     if omgang_nr is not None and str(omgang_nr).isdigit():
-        lokal_traff = _hamta_lokal_excel_detalj(spel_namn, "", str(omgang_nr))
-        if lokal_traff is not None:
-            o_l, m_l, s_l, a_l, u_l = lokal_traff
-            return (o_l, m_l, s_l, a_l, u_l, None) if returnera_spelstopp else (o_l, m_l, s_l, a_l, u_l)
-
         arkiv_post = _las_api_arkiv().get(f"{spel_namn}_{omgang_nr}")
         if arkiv_post:
             utd_a = {int(k): float(v) for k, v in arkiv_post.get("utdelning", {}).items()}
@@ -1274,6 +1269,11 @@ def hamta_kupong_och_resultat(spel_namn, omgang_nr=None, returnera_spelstopp=Fal
             s_arr = np.array(arkiv_post["streck"], dtype=np.float64)
             res_tuple = (arkiv_post["omgang"], arkiv_post["matcher"], s_arr, arkiv_post["tecken"], utd_a)
             return (*res_tuple, st_a) if returnera_spelstopp else res_tuple
+
+        lokal_traff = _hamta_lokal_excel_detalj(spel_namn, "", str(omgang_nr))
+        if lokal_traff is not None:
+            o_l, m_l, s_l, a_l, u_l = lokal_traff
+            return (o_l, m_l, s_l, a_l, u_l, None) if returnera_spelstopp else (o_l, m_l, s_l, a_l, u_l)
     cfg = SPEL_KONFIG[spel_namn]
     antal_m = cfg["matcher"]
     api_bas = cfg["api"]
@@ -2114,6 +2114,24 @@ def visa_aterbetalning_och_tabell(spel_namn, cache_data, ant_andelar):
     tc1.metric("Träff med utdelning (≥10 / 8 rätt)", f"{traff_utd_pct:.1f} %", delta=f"{antal_utdelning} av {antal_spelade} omgångar")
     tc2.metric("Omgångar med nettovinst (+ kr)", f"{traff_netto_pct:.1f} %", delta=f"{antal_nettovinst} av {antal_spelade} omgångar")
     tc3.metric("Högsta enskilda vinst i urvalet", f"{max_vinst_kr:,.0f} kr".replace(",", " "), delta=f"{max_vinst_kr / ant_andelar:,.0f} kr/andel".replace(",", " "))
+    if len(urval_p) >= 2:
+        kronologisk_p = sorted(
+            urval_p,
+            key=lambda x: normalisera_historik_datum(x.get("datum"), x.get("omg"))
+        )
+        ack_netto = 0.0
+        kurva_rader = []
+        for idx_k, p_k in enumerate(kronologisk_p, start=1):
+            v_k = float(p_k["vinster"].get(str(prov_budget), 0.0))
+            ack_netto += (v_k - prov_budget)
+            d_k = normalisera_historik_datum(p_k.get("datum"), p_k.get("omg")) or f"Omg {idx_k}"
+            kurva_rader.append({
+                "Datum": f"{d_k} (#{p_k.get('omg')})",
+                "Ackumulerat netto (kr)": round(ack_netto, 0)
+            })
+        df_kurva = pd.DataFrame(kurva_rader).set_index("Datum")
+        st.markdown(f"#### 📈 Ackumulerad nettovinst över tid ({spel_namn} – {prov_budget:,} kr/omg)".replace(",", " "))
+        st.line_chart(df_kurva, height=230)
 
     max_k = max((len(v) for v in per_m.values()), default=0)
     m_html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px; text-align:center;">'
@@ -3137,6 +3155,21 @@ def _hamta_optimal_insats_panel_cache():
             svar.append((sp_opt, None, False, 0, 1, 0.0, 0.0, "", ""))
     return svar
 st.title(f"⚽ {LAG_NAMN} – Bolagsspel (Stryktipset, Europatipset & Topptipset)")
+_aktiva_bolagsspel = []
+for _sp_pub in ("Stryktipset", "Europatipset", "Topptipset"):
+    _omg_pub, _rad_pub, _mult_pub = las_system_rader(_sp_pub)
+    if _rad_pub and len(_rad_pub) > 0:
+        _tot_pub = len(_rad_pub) * int(_mult_pub)
+        _aktiva_bolagsspel.append(
+            f"**{_sp_pub} #{_omg_pub}** ({len(_rad_pub):,} rader × {_mult_pub} = **{_tot_pub:,} kr**)".replace(",", " ")
+        )
+
+if _aktiva_bolagsspel:
+    st.success(
+        "🟢 **VECKANS SKARPA BOLAGSSPEL ÄR INLÄMNAT:** "
+        + "  |  ".join(_aktiva_bolagsspel)
+        + "  —  *Öppna motsvarande Live-flik nedan för att följa rättningen i realtid!*"
+    )
 col_top1, col_top_swish, col_top2 = st.columns([1.8, 1.1, 1.1])
 with col_top1:
     st.link_button(
@@ -3264,6 +3297,28 @@ for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
     else:
         _status_delar.append(f"**{_sp_s}:** Saknar historik")
 st.caption("📅 **Senast inlagd statistik i databasen:** " + "  |  ".join(_status_delar))
+st.markdown(
+    """
+    <style>
+    @media (max-width: 768px) {
+        .stTabs [data-baseweb="tab-list"],
+        div[data-baseweb="tab-list"] {
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: thin !important;
+            padding-bottom: 4px !important;
+        }
+        .stTabs [data-baseweb="tab-list"] button,
+        div[data-baseweb="tab-list"] button {
+            padding: 6px 10px !important;
+            font-size: 13px !important;
+            flex-shrink: 0 !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
 @st.cache_data(ttl=300, show_spinner=False)
 def _spara_uppstarts_snapshot_alla_spel():
     nu_sv = datetime.now(SV_TZ)
@@ -3623,13 +3678,16 @@ with flik_admin:
                 p_bar = st.progress(0.0, text="Hämtar nya avslutade omgångar från Svenska Spel...")
                 tot_ny, per_sp = uppdatera_historik_cache_till_idag(max_nya_per_spel=25, progress_bar=p_bar)
                 p_bar.empty()
+                auto_spara_fil_till_github(CACHE_FIL)
+                auto_spara_fil_till_github(API_ARKIV_FIL)
                 st.session_state["hist_upd_msg"] = (
                     f"Klart! Lade till {tot_ny} nya omgångar "
                     f"(Stryktipset: +{per_sp.get('Stryktipset', 0)}, "
                     f"Europatipset: +{per_sp.get('Europatipset', 0)}, "
-                    f"Topptipset: +{per_sp.get('Topptipset', 0)})."
+                    f"Topptipset: +{per_sp.get('Topptipset', 0)}) och synkade till GitHub!"
                 )
                 st.rerun()
+
 
         with col_h2:
             if os.path.exists(CACHE_FIL):
