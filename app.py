@@ -317,140 +317,78 @@ def berakna_historik_for_dunder_och_test(spel_namn):
 @st.cache_data(ttl=300, show_spinner=False)
 def hamta_historisk_roi_och_traff(spel_namn, belopp_kr, manad_nr=None):
     bel_int = int(belopp_kr)
-    if bel_int in (1, 10):
-        h_dt = berakna_historik_for_dunder_och_test(spel_namn)
-        if not h_dt:
-            return None
-        if bel_int == 1:
-            return {
-                "omg": h_dt["omg"],
-                "full_pott": h_dt["test_full"],
-                "utd_omg": h_dt["test_utd_ant"],
-                "utd_pct": (h_dt["test_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
-                "roi": h_dt["test_roi"],
-                "niva_referens": 1,
-                "manad_stat": None,
-            }
-        return {
-            "omg": h_dt["omg"],
-            "full_pott": h_dt["dunder_full"],
-            "utd_omg": h_dt["dunder_utd_ant"],
-            "utd_pct": (h_dt["dunder_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
-            "roi": h_dt["dunder_roi"],
-            "niva_referens": 10,
-            "manad_stat": None,
-        }
-
-    cfg = SPEL_KONFIG[spel_namn]
-    cache_nyckel = f"strat_v2_{spel_namn}_{bel_int}"
-    sparad_dict = {}
-    if os.path.exists(DUNDER_TEST_CACHE_FIL):
+    if bel_int in (1, 10) and os.path.exists(DUNDER_TEST_CACHE_FIL):
         try:
             with open(DUNDER_TEST_CACHE_FIL, "r", encoding="utf-8") as f:
-                sparad_dict = json.load(f)
-        except Exception:
-            sparad_dict = {}
-
-    poster_strat = sparad_dict.get(cache_nyckel)
-    if poster_strat is None:
-        excel_fil = cfg["fil"]
-        antal_m = cfg["matcher"]
-        karta = {"1": 0, "X": 1, "2": 2}
-        if not os.path.exists(excel_fil):
-            return None
-        poster_strat = []
-        try:
-            wb = openpyxl.load_workbook(excel_fil, data_only=True, read_only=True)
-            ws = wb["Historik"]
-            for row in ws.iter_rows(min_row=2, values_only=True):
-                if not row or len(row) < 9:
-                    continue
-                if spel_namn == "Stryktipset":
-                    raw_d = row[0]
-                    rad = str(row[1] or "").strip().upper()
-                    if len(rad) != 13:
-                        continue
-                    s1 = [float(x) for x in str(row[6]).split(",")]
-                    sx = [float(x) for x in str(row[7]).split(",")]
-                    s2 = [float(x) for x in str(row[8]).split(",")]
-                    utd_map = {13: float(row[2] or 0), 12: float(row[3] or 0), 11: float(row[4] or 0), 10: float(row[5] or 0)}
-                    omg_val = str(row[9]).strip() if len(row) > 9 and row[9] is not None else ""
-                else:
-                    if len(row) < 11:
-                        continue
-                    raw_d = row[0]
-                    omg_val = str(row[1] or "").strip()
-                    rad = str(row[2] or "").strip().upper()
-                    if len(rad) != antal_m:
-                        continue
-                    s1 = [float(x) for x in str(row[8]).split(",")]
-                    sx = [float(x) for x in str(row[9]).split(",")]
-                    s2 = [float(x) for x in str(row[10]).split(",")]
-                    utd_map = {13: float(row[3] or 0), 12: float(row[4] or 0), 11: float(row[5] or 0), 10: float(row[6] or 0)} if antal_m == 13 else {8: float(row[7] or 0)}
-
-                d_str = raw_d.date().isoformat() if isinstance(raw_d, datetime) else (raw_d.isoformat() if isinstance(raw_d, date) else normalisera_historik_datum(raw_d, omg_val))
-                if not d_str or len(d_str) < 7:
-                    continue
-                m_rad = int(d_str[5:7])
-
-                streck_m = np.column_stack([s1, sx, s2]).astype(np.float64)
-                valda, snitt_ev = kor_super_reducering_app(spel_namn, streck_m, bel_int)
-                ar_guld = m_rad in cfg["guld_manader"]
-                ska_spelas = (snitt_ev >= cfg["ev_grans"]) or (ar_guld and snitt_ev >= (cfg["ev_grans"] - 0.08))
-                if not ska_spelas:
-                    continue
-
-                facit_num = np.array([karta[t] for t in rad], dtype=np.uint8)
-                traffar = np.sum(valda == facit_num, axis=1)
-                v = sum(int(np.sum(traffar == k)) * utd_map[k] for k in (13, 12, 11, 10)) if antal_m == 13 else int(np.sum(traffar == 8)) * utd_map[8]
-                poster_strat.append({"m": m_rad, "v": round(float(v), 2)})
-            wb.close()
-        except Exception:
-            return None
-
-        try:
-            with BEVAKNING_LAS:
-                bef = {}
-                if os.path.exists(DUNDER_TEST_CACHE_FIL):
-                    with open(DUNDER_TEST_CACHE_FIL, "r", encoding="utf-8") as f:
-                        bef = json.load(f)
-                bef[cache_nyckel] = poster_strat
-                with open(DUNDER_TEST_CACHE_FIL, "w", encoding="utf-8") as f:
-                    json.dump(bef, f, ensure_ascii=False)
+                sparad_dt = json.load(f)
+            h_dt = sparad_dt.get(spel_namn)
+            if h_dt:
+                if bel_int == 1:
+                    return {
+                        "omg": h_dt["omg"],
+                        "full_pott": h_dt["test_full"],
+                        "utd_omg": h_dt["test_utd_ant"],
+                        "utd_pct": (h_dt["test_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
+                        "roi": h_dt["test_roi"],
+                        "niva_referens": 1,
+                        "manad_stat": None,
+                    }
+                return {
+                    "omg": h_dt["omg"],
+                    "full_pott": h_dt["dunder_full"],
+                    "utd_omg": h_dt["dunder_utd_ant"],
+                    "utd_pct": (h_dt["dunder_utd_ant"] / max(1, h_dt["omg"])) * 100.0,
+                    "roi": h_dt["dunder_roi"],
+                    "niva_referens": 10,
+                    "manad_stat": None,
+                }
         except Exception:
             pass
 
-    tot_omg = len(poster_strat)
-    if tot_omg == 0:
+    c_data = ladda_cache().get(spel_namn, {})
+    poster = c_data.get("poster", [])
+    nivaer = sorted(int(x) for x in c_data.get("nivaer", []))
+    if not poster or not nivaer:
         return None
 
-    utd_omg = sum(1 for x in poster_strat if x["v"] > 0)
-    vinst_kr = sum(x["v"] for x in poster_strat)
-    roi_pct = (vinst_kr / (tot_omg * bel_int)) * 100.0
+    match_niv = bel_int if bel_int in nivaer else min(nivaer, key=lambda n: abs(n - bel_int))
+    tot_omg = len(poster)
+    utd_omg = 0
+    vinst_kr = 0.0
+    m_omg = 0
+    m_utd = 0
+    m_vinst = 0.0
+
+    for p in poster:
+        v = float(p.get("vinster", {}).get(str(match_niv), 0.0))
+        if v > 0:
+            utd_omg += 1
+            vinst_kr += v
+        if manad_nr is not None and int(p.get("manad", 0)) == int(manad_nr):
+            m_omg += 1
+            if v > 0:
+                m_utd += 1
+                m_vinst += v
 
     manad_info = None
-    if manad_nr is not None:
-        m_lista = [x for x in poster_strat if int(x["m"]) == int(manad_nr)]
-        if m_lista:
-            m_omg = len(m_lista)
-            m_utd = sum(1 for x in m_lista if x["v"] > 0)
-            m_vinst = sum(x["v"] for x in m_lista)
-            manad_info = {
-                "omg": m_omg,
-                "utd_omg": m_utd,
-                "utd_pct": (m_utd / m_omg) * 100.0,
-                "roi": (m_vinst / (m_omg * bel_int)) * 100.0,
-            }
+    if manad_nr is not None and m_omg > 0:
+        manad_info = {
+            "omg": m_omg,
+            "utd_omg": m_utd,
+            "utd_pct": (m_utd / m_omg) * 100.0,
+            "roi": (m_vinst / (m_omg * match_niv)) * 100.0,
+        }
 
     return {
         "omg": tot_omg,
         "full_pott": None,
         "utd_omg": utd_omg,
-        "utd_pct": (utd_omg / tot_omg) * 100.0,
-        "roi": roi_pct,
-        "niva_referens": bel_int,
+        "utd_pct": (utd_omg / tot_omg) * 100.0 if tot_omg > 0 else 0.0,
+        "roi": (vinst_kr / (tot_omg * match_niv)) * 100.0 if tot_omg > 0 else 0.0,
+        "niva_referens": match_niv,
         "manad_stat": manad_info,
     }
+
 
 SPEL_KONFIG = {
     "Stryktipset": {
@@ -3239,7 +3177,10 @@ with col_top_swish:
                 if ar_oppen:
                     tot_opt_kr = opt_u * opt_m
                     if opt_u == 0:
-                        st.error(f"**{sp_opt} (#{omg_o}) – {opt_badge}**\n\nEV: **{opt_ev:.2f}x** (För hårt favoritstreckad)")
+                        st.error(
+                            f"**{sp_opt} (#{omg_o}) – {opt_badge}**\n\n"
+                            f"EV: **{opt_ev:.2f}x** | Est. ROI (vid 100 kr): **{opt_roi:.0f} %**".replace(",", " ")
+                        )
                     else:
                         st.success(
                             f"**{sp_opt} (#{omg_o}) – {opt_u:,} kr (×{opt_m} = {tot_opt_kr:,} kr)**\n\n"
@@ -3265,12 +3206,10 @@ with col_top_swish:
                     st.caption("Beräkningen tänds automatiskt så fort Svenska Spel släpper kupongen.")
 
         st.caption(
-            f"ℹ️ **Så läser du siffrorna:** **EV** över `1.00x` betyder att våra valda rader har bättre spelvärde än vad Svenska Folket streckat. "
-            f"**Est. ROI** är förväntad återbetalning på just den här kupongen. "
-            f"**Alla omgångar** visar vad strategin gett historiskt när den haft **🟢 Grönt Ljus** på exakt samma insatsnivå, "
-            f"medan **{akt_manad_txt}** visar hur just den här säsongsmånaden har gått historiskt."
+            f"ℹ️ **Så läser du siffrorna:** `EV 1.00x` är nollgränsen mot Svenska Folket, men eftersom Svenska Spel tar 27,5–35 % i avgift kräver vår modell "
+            f"minst **EV 1.17x** (Stryktipset), **1.27x** (Europatipset) och **1.37x** (Topptipset) under guldmånaderna för **🟢 Grönt Ljus**. "
+            f"**Est. ROI** är beräknad återbetalning på kupongen. **Alla omgångar** och **{akt_manad_txt}** visar historisk träff och ROI vid samma insatsnivå."
         )
-
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
