@@ -23,7 +23,7 @@ st.markdown(
     """
     <style>
         .block-container {
-        padding-top: 1.2rem !important;
+        padding-top: 2.8rem !important;
         padding-bottom: 1.5rem !important;
         padding-left: 1.5rem !important;
         padding-right: 1.5rem !important;
@@ -41,23 +41,12 @@ st.markdown(
         min-height: 2.1rem !important;
         width: 100% !important;
     }
-    .stTabs [data-baseweb="tab-list"],
-    div[data-baseweb="tab-list"] {
-        gap: 6px !important;
-    }
-    .stTabs [data-baseweb="tab-list"] button,
-    div[data-baseweb="tab-list"] button {
-        padding: 4px 6px !important;
-        font-size: 12px !important;
-        white-space: nowrap !important;
-    }
 
-
-        @media (max-width: 768px) {
+    @media (max-width: 768px) {
         .block-container {
             padding-left: 0.55rem !important;
             padding-right: 0.55rem !important;
-            padding-top: 0.9rem !important;
+            padding-top: 3.2rem !important;
         }
         h1 { font-size: 1.35rem !important; line-height: 1.25 !important; }
         h2 { font-size: 1.15rem !important; }
