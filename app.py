@@ -3285,33 +3285,26 @@ with col_top_swish:
 
 with col_top2:
     antal_andelar = st.number_input("Antal andelar i bolaget (Andelskalkylator):", min_value=1, max_value=100, value=10, step=1)
-(
-    flik_stryk_live,
-    flik_europa_live,
-    flik_topp_live,
-    flik_provspela,
-    flik_torrspel,
-    flik_analys,
-    flik_kal,
-    flik_stryk_tab,
-    flik_europa_tab,
-    flik_topp_tab,
-    flik_faq,
-    flik_admin
-) = st.tabs([
-    "⚽ Stryk Live",
-    "⚽ Europa Live",
-    "⚽ Topp Live",
-    "🔮 Provspela",
-    "🧪 Torrspel",
-    "🔍 Analys",
-    "📅 Kalender",
-    "📊 Stryk Tabell",
-    "📊 Europa Tabell",
-    "📊 Topp Tabell",
-    "❓ FAQ",
-    "🔒 Spelläggare"
-])
+_meny_val = st.radio(
+    "Välj vy:",
+    [
+        "⚽ Stryk Live",
+        "⚽ Europa Live",
+        "⚽ Topp Live",
+        "🔮 Provspela",
+        "🧪 Torrspel",
+        "🔍 Analys",
+        "📅 Kalender",
+        "📊 Stryk Tabell",
+        "📊 Europa Tabell",
+        "📊 Topp Tabell",
+        "❓ FAQ",
+        "🔒 Spelläggare"
+    ],
+    horizontal=True,
+    label_visibility="collapsed",
+    key="huvudmeny_radio"
+)
 _cache_status = ladda_cache()
 _status_delar = []
 for _sp_s in ("Stryktipset", "Europatipset", "Topptipset"):
@@ -3511,25 +3504,25 @@ with st.expander("💎 Dunderkupong 10 kr & 🧪 Testrad 1 kr (Öppet för alla 
                     st.caption(f"📊 Historik ({hist_ts['omg']} omg): Full pott **{hist_ts['test_full']} ggr** | Utdelning **{hist_ts['test_utd_ant']} omg** | ROI: **{hist_ts['test_roi']:.0f} %**")
             else:
                 st.info(f"{sp_test}: Ingen öppen kupong.")
-with flik_stryk_live:
+if _meny_val == "⚽ Stryk Live":
     visa_live_rattning_flik("Stryktipset", antal_andelar)
 
-with flik_europa_live:
+elif _meny_val == "⚽ Europa Live":
     visa_live_rattning_flik("Europatipset", antal_andelar)
 
-with flik_topp_live:
+elif _meny_val == "⚽ Topp Live":
     visa_live_rattning_flik("Topptipset", antal_andelar)
 
-with flik_provspela:
+elif _meny_val == "🔮 Provspela":
     visa_provspela_senaste_flik(antal_andelar)
 
-with flik_torrspel:
+elif _meny_val == "🧪 Torrspel":
     visa_torrspel_flik(antal_andelar)
 
-with flik_analys:
+elif _meny_val == "🔍 Analys":
     visa_analys_flik(antal_andelar)
 
-with flik_kal:
+elif _meny_val == "📅 Kalender":
     st.subheader("⏰ Kommande spelstopp & Larm till mobilen (iPhone / Android / Outlook)")
     st.info(
         "Ladda ner kalenderfilen (`.ics`) här nedan så läggs kommande spelstopp för **Stryktipset, Europatipset och Topptipset** "
@@ -3628,16 +3621,16 @@ with flik_kal:
             else:
                 st.error("🔴 " + rad_msg)
 
-with flik_stryk_tab:
+elif _meny_val == "📊 Stryk Tabell":
     visa_aterbetalning_och_tabell("Stryktipset", ladda_cache(), antal_andelar)
 
-with flik_europa_tab:
+elif _meny_val == "📊 Europa Tabell":
     visa_aterbetalning_och_tabell("Europatipset", ladda_cache(), antal_andelar)
 
-with flik_topp_tab:
+elif _meny_val == "📊 Topp Tabell":
     visa_aterbetalning_och_tabell("Topptipset", ladda_cache(), antal_andelar)
 
-with flik_faq:
+elif _meny_val == "❓ FAQ":
     st.header("❓ Vanliga frågor (FAQ) & Så funkar vårt bolagsspel")
     st.link_button(f"🔗 Öppna vårt lag {LAG_NAMN} på Svenska Spel Tillsammans", LAG_LANK, type="primary")
 
@@ -3701,7 +3694,7 @@ with flik_faq:
             "3. **Säsong & Vila-skydd:** Om omgången ligger utanför våra starka månader eller har för lågt totalt spelvärde sätter kalkylatorn **0 kr (VILA)** så att vi inte spelar bort kassan i onödan."
         )
 
-with flik_admin:
+elif _meny_val == "🔒 Spelläggare":
     st.header("🔒 Spelläggare (Skarpt spel, Multiplikator & Automatisk bevakning)")
     losen = st.text_input("Ange spelläggarlösenord", type="password")
     if losen == ADMIN_LOSENORD:
