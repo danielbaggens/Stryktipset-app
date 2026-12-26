@@ -1,5 +1,245 @@
 [
   {
+    "tidpunkt": "2026-12-26T15:58:10+01:00",
+    "klockslag": "2026-12-26 15:58",
+    "spel": "Europatipset",
+    "omgang": 2636,
+    "spelstopp": "2026-12-27 14:59",
+    "kvar_min": 1380,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.564,
+    "beraknad_utd": 197063.0,
+    "vinstchans_pct": 0.0308,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Crystal P - Arsenal",
+        "p1": 8.0,
+        "px": 15.0,
+        "p2": 77.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Man Utd - Nottingha",
+        "p1": 51.0,
+        "px": 26.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Coventry - Chelsea",
+        "p1": 11.0,
+        "px": 16.0,
+        "p2": 73.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Genk - Lommel SK",
+        "p1": 84.0,
+        "px": 11.0,
+        "p2": 5.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "Gent - Antwerp",
+        "p1": 69.0,
+        "px": 19.0,
+        "p2": 12.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Mechelen - Zulte War",
+        "p1": 43.0,
+        "px": 26.0,
+        "p2": 31.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Santa Cla - Estrela",
+        "p1": 72.0,
+        "px": 20.0,
+        "p2": 8.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Catanzaro - Empoli",
+        "p1": 49.0,
+        "px": 27.0,
+        "p2": 24.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 9,
+        "lag": "Cesena - Pisa",
+        "p1": 28.0,
+        "px": 34.0,
+        "p2": 38.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 10,
+        "lag": "Cremonese - Ascoli",
+        "p1": 62.0,
+        "px": 24.0,
+        "p2": 14.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 11,
+        "lag": "Sampdoria - Verona",
+        "p1": 58.0,
+        "px": 23.0,
+        "p2": 19.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 12,
+        "lag": "SS Arezzo - Vicenza",
+        "p1": 50.0,
+        "px": 27.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 13,
+        "lag": "Südtirol - Carrarese",
+        "p1": 43.0,
+        "px": 37.0,
+        "p2": 20.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
+    "tidpunkt": "2026-12-26T15:58:10+01:00",
+    "klockslag": "2026-12-26 15:58",
+    "spel": "Stryktipset",
+    "omgang": 4985,
+    "spelstopp": "2026-12-26 15:59",
+    "kvar_min": 0,
+    "fas": "Spelstopp passerat",
+    "budget_kr": 2200,
+    "ev": 3.466,
+    "beraknad_utd": 1263633.0,
+    "vinstchans_pct": 0.1423,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Newcastle - Man City",
+        "p1": 23.0,
+        "px": 24.0,
+        "p2": 53.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Hull - Liverpool",
+        "p1": 12.0,
+        "px": 19.0,
+        "p2": 69.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Everton - Sunderlan",
+        "p1": 61.0,
+        "px": 25.0,
+        "p2": 14.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Fulham - Brighton",
+        "p1": 16.0,
+        "px": 21.0,
+        "p2": 63.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "Tottenham - Bournemou",
+        "p1": 48.0,
+        "px": 26.0,
+        "p2": 26.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Ipswich - Brentford",
+        "p1": 14.0,
+        "px": 20.0,
+        "p2": 66.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Blackburn - Birmingha",
+        "p1": 25.0,
+        "px": 26.0,
+        "p2": 49.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Cardiff - Millwall",
+        "p1": 55.0,
+        "px": 22.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 9,
+        "lag": "Charlton - Southampt",
+        "p1": 20.0,
+        "px": 26.0,
+        "p2": 54.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 10,
+        "lag": "Lincoln - West Brom",
+        "p1": 17.0,
+        "px": 25.0,
+        "p2": 58.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 11,
+        "lag": "Stoke - Wrexham",
+        "p1": 49.0,
+        "px": 29.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 12,
+        "lag": "Preston - Derby",
+        "p1": 38.0,
+        "px": 31.0,
+        "p2": 31.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 13,
+        "lag": "West Ham - Norwich",
+        "p1": 63.0,
+        "px": 22.0,
+        "p2": 15.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
     "tidpunkt": "2026-12-26T15:55:52+01:00",
     "klockslag": "2026-12-26 15:55",
     "spel": "Stryktipset",
