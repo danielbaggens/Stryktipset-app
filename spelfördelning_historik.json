@@ -1,5 +1,125 @@
 [
   {
+    "tidpunkt": "2026-12-26T18:58:31+01:00",
+    "klockslag": "2026-12-26 18:58",
+    "spel": "Europatipset",
+    "omgang": 2636,
+    "spelstopp": "2026-12-27 14:59",
+    "kvar_min": 1200,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.575,
+    "beraknad_utd": 202972.0,
+    "vinstchans_pct": 0.0299,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Crystal P - Arsenal",
+        "p1": 8.0,
+        "px": 15.0,
+        "p2": 77.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Man Utd - Nottingha",
+        "p1": 51.0,
+        "px": 26.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Coventry - Chelsea",
+        "p1": 11.0,
+        "px": 16.0,
+        "p2": 73.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Genk - Lommel SK",
+        "p1": 84.0,
+        "px": 11.0,
+        "p2": 5.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "Gent - Antwerp",
+        "p1": 70.0,
+        "px": 19.0,
+        "p2": 11.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Mechelen - Zulte War",
+        "p1": 42.0,
+        "px": 26.0,
+        "p2": 32.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Santa Cla - Estrela",
+        "p1": 70.0,
+        "px": 21.0,
+        "p2": 9.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Catanzaro - Empoli",
+        "p1": 50.0,
+        "px": 27.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 9,
+        "lag": "Cesena - Pisa",
+        "p1": 28.0,
+        "px": 34.0,
+        "p2": 38.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 10,
+        "lag": "Cremonese - Ascoli",
+        "p1": 61.0,
+        "px": 25.0,
+        "p2": 14.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 11,
+        "lag": "Sampdoria - Verona",
+        "p1": 56.0,
+        "px": 24.0,
+        "p2": 20.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 12,
+        "lag": "SS Arezzo - Vicenza",
+        "p1": 51.0,
+        "px": 26.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 13,
+        "lag": "Südtirol - Carrarese",
+        "p1": 43.0,
+        "px": 37.0,
+        "p2": 20.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
     "tidpunkt": "2026-12-26T17:58:27+01:00",
     "klockslag": "2026-12-26 17:58",
     "spel": "Europatipset",
