@@ -1,5 +1,125 @@
 [
   {
+    "tidpunkt": "2026-12-26T15:38:46+01:00",
+    "klockslag": "2026-12-26 15:38",
+    "spel": "Stryktipset",
+    "omgang": 4985,
+    "spelstopp": "2026-12-26 15:59",
+    "kvar_min": 20,
+    "fas": "30–0 min före stopp (var 5:e min)",
+    "budget_kr": 2200,
+    "ev": 3.304,
+    "beraknad_utd": 1231415.0,
+    "vinstchans_pct": 0.144,
+    "rekommendation": "GRÖNT LJUS",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Newcastle - Man City",
+        "p1": 23.0,
+        "px": 24.0,
+        "p2": 53.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Hull - Liverpool",
+        "p1": 12.0,
+        "px": 19.0,
+        "p2": 69.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Everton - Sunderlan",
+        "p1": 62.0,
+        "px": 25.0,
+        "p2": 13.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Fulham - Brighton",
+        "p1": 15.0,
+        "px": 22.0,
+        "p2": 63.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "Tottenham - Bournemou",
+        "p1": 48.0,
+        "px": 26.0,
+        "p2": 26.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Ipswich - Brentford",
+        "p1": 14.0,
+        "px": 20.0,
+        "p2": 66.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Blackburn - Birmingha",
+        "p1": 25.0,
+        "px": 26.0,
+        "p2": 49.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Cardiff - Millwall",
+        "p1": 54.0,
+        "px": 23.0,
+        "p2": 23.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 9,
+        "lag": "Charlton - Southampt",
+        "p1": 19.0,
+        "px": 27.0,
+        "p2": 54.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 10,
+        "lag": "Lincoln - West Brom",
+        "p1": 16.0,
+        "px": 24.0,
+        "p2": 60.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 11,
+        "lag": "Stoke - Wrexham",
+        "p1": 50.0,
+        "px": 28.0,
+        "p2": 22.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 12,
+        "lag": "Preston - Derby",
+        "p1": 37.0,
+        "px": 32.0,
+        "p2": 31.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 13,
+        "lag": "West Ham - Norwich",
+        "p1": 64.0,
+        "px": 22.0,
+        "p2": 14.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
     "tidpunkt": "2026-12-26T15:33:51+01:00",
     "klockslag": "2026-12-26 15:33",
     "spel": "Stryktipset",
