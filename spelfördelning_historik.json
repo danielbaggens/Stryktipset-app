@@ -1,5 +1,85 @@
 [
   {
+    "tidpunkt": "2026-12-27T18:58:28+01:00",
+    "klockslag": "2026-12-27 18:58",
+    "spel": "Topptipset",
+    "omgang": 4505,
+    "spelstopp": "2026-12-28 15:59",
+    "kvar_min": 1260,
+    "fas": "24h–2h före stopp (varje timme)",
+    "budget_kr": 100,
+    "ev": 1.252,
+    "beraknad_utd": 3864.0,
+    "vinstchans_pct": 1.8968,
+    "rekommendation": "VILA",
+    "streck": [
+      {
+        "match": 1,
+        "lag": "Woking - Yeovil",
+        "p1": 33.0,
+        "px": 28.0,
+        "p2": 39.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 2,
+        "lag": "Halifax - Scunthorp",
+        "p1": 65.0,
+        "px": 21.0,
+        "p2": 14.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 3,
+        "lag": "Carlisle - Hartlepoo",
+        "p1": 78.0,
+        "px": 14.0,
+        "p2": 8.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 4,
+        "lag": "Sutton - Southend",
+        "p1": 26.0,
+        "px": 28.0,
+        "p2": 46.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 5,
+        "lag": "Altrincha - Barrow",
+        "p1": 35.0,
+        "px": 31.0,
+        "p2": 34.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 6,
+        "lag": "Hornchurc - Boreham W",
+        "p1": 14.0,
+        "px": 20.0,
+        "p2": 66.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 7,
+        "lag": "Tamworth - Kiddermin",
+        "p1": 37.0,
+        "px": 28.0,
+        "p2": 35.0,
+        "status": "Inte startat"
+      },
+      {
+        "match": 8,
+        "lag": "Worthing - Aldershot",
+        "p1": 50.0,
+        "px": 29.0,
+        "p2": 21.0,
+        "status": "Inte startat"
+      }
+    ]
+  },
+  {
     "tidpunkt": "2026-12-27T17:58:39+01:00",
     "klockslag": "2026-12-27 17:58",
     "spel": "Topptipset",
